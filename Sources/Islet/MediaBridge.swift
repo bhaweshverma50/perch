@@ -22,6 +22,18 @@ final class MediaBridge: ObservableObject {
     /// One poll at a time — a slow osascript round-trip must not pile up.
     private var refreshInFlight = false
 
+    // MARK: MediaRemote stream (preferred source)
+
+    /// Push-based now-playing from ANY app via the vendored adapter. When the
+    /// entitlement probe passes, this replaces AppleScript polling entirely.
+    private var stream: MediaRemoteStream?
+    private(set) var streamActive = false
+    private var probeFailed = false
+    private var positionTicker: AnyCancellable?
+    /// Elapsed-seconds anchor: live position = anchor + (now - anchorAt) while playing.
+    private var anchorElapsed: Double = 0
+    private var anchorAt = Date.distantPast
+
     private enum Player: String {
         case spotify = "Spotify"
         case music = "Music"
@@ -36,6 +48,7 @@ final class MediaBridge: ObservableObject {
     }
 
     func startPolling(interval: TimeInterval = 2.0) {
+        guard !streamActive else { return }   // the stream pushes; nothing to poll
         refresh()
         timer = Timer.publish(every: interval, on: .main, in: .common).autoconnect()
             .sink { [weak self] _ in self?.refresh() }
@@ -43,27 +56,103 @@ final class MediaBridge: ObservableObject {
 
     /// Leaving the Media tab drops back to the ambient gear (never fully stops —
     /// the collapsed wings need to know when music starts).
-    func stopPolling() { startAmbientPolling() }
-
-    func startAmbientPolling() {
-        startPolling(interval: 3.0)
+    func stopPolling() {
+        guard !streamActive else { return }
+        startAmbientPolling()
     }
 
-    func playPause() { run("playpause"); refresh() }
-    func nextTrack() { run("next track"); refresh() }
-    func previousTrack() { run("previous track"); refresh() }
+    /// Prefer the MediaRemote stream (real-time, app-agnostic); AppleScript polling
+    /// is the fallback when the adapter is missing or no longer entitled.
+    func startAmbientPolling() {
+        guard stream == nil else { return }
+        guard !probeFailed else { startPolling(interval: 3.0); return }
+        Task { [weak self] in
+            let entitled = await MediaRemoteStream.probe()
+            guard let self else { return }
+            if entitled {
+                self.attachStream()
+            } else {
+                self.probeFailed = true
+                self.startPolling(interval: 3.0)
+            }
+        }
+    }
 
-    /// Scrub: jump to a fraction (0…1) of the current track. Both players take
-    /// `player position` in seconds.
+    private func attachStream() {
+        streamActive = true
+        timer = nil
+        let s = MediaRemoteStream()
+        s.onUpdate = { [weak self] snap in self?.apply(snap) }
+        s.start()
+        stream = s
+        // 1Hz local ticker keeps the scrubber moving between diffs — no IPC.
+        positionTicker = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+            .sink { [weak self] _ in self?.tickPosition() }
+    }
+
+    private func apply(_ snap: MediaRemoteStream.Snapshot) {
+        guard snap.hasItem else {
+            trackTitle = "Nothing playing"
+            trackArtist = ""
+            isPlaying = false
+            artwork = nil
+            durationSeconds = 0
+            positionSeconds = 0
+            sourceName = nil
+            return
+        }
+        trackTitle = snap.title.isEmpty ? "—" : snap.title
+        trackArtist = snap.artist
+        isPlaying = snap.playing
+        durationSeconds = snap.duration
+        anchorElapsed = snap.elapsed
+        anchorAt = snap.elapsedAt
+        if let art = snap.artwork { artwork = art }
+        sourceName = snap.appBundleID.flatMap {
+            NSRunningApplication.runningApplications(withBundleIdentifier: $0).first?.localizedName
+        } ?? snap.appBundleID
+        tickPosition()
+    }
+
+    private func tickPosition() {
+        guard streamActive else { return }
+        var live = isPlaying ? anchorElapsed + Date().timeIntervalSince(anchorAt) : anchorElapsed
+        if durationSeconds > 0 { live = min(live, durationSeconds) }
+        positionSeconds = max(0, live)
+    }
+
+    func playPause() {
+        if streamActive { MediaRemoteStream.send(.togglePlayPause); return }
+        run("playpause"); refresh()
+    }
+    func nextTrack() {
+        if streamActive { MediaRemoteStream.send(.nextTrack); return }
+        run("next track"); refresh()
+    }
+    func previousTrack() {
+        if streamActive { MediaRemoteStream.send(.previousTrack); return }
+        run("previous track"); refresh()
+    }
+
+    /// Scrub: jump to a fraction (0…1) of the current track.
     func seek(toFraction fraction: Double) {
         guard durationSeconds > 0 else { return }
         let seconds = max(0, min(durationSeconds, fraction * durationSeconds))
+        if streamActive {
+            MediaRemoteStream.seek(toSeconds: seconds)
+            // Optimistic anchor — the stream's diff will true it up.
+            anchorElapsed = seconds
+            anchorAt = Date()
+            positionSeconds = seconds
+            return
+        }
         run("set player position to \(seconds)")
         positionSeconds = seconds   // optimistic — the next poll corrects drift
         refresh()
     }
 
     func refresh() {
+        guard !streamActive else { return }   // the stream is the source of truth
         guard let player = activePlayer else {
             sourceName = nil
             trackTitle = "Nothing playing"

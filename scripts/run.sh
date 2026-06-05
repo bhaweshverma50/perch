@@ -22,9 +22,28 @@ pkill -x Islet 2>/dev/null || true
 launchctl remove com.islet.poc 2>/dev/null || true
 sleep 0.5
 
-mkdir -p "$APP/Contents/MacOS"
+# Vendored MediaRemote adapter (universal now-playing): compile the framework
+# with bare clang when sources changed, stage script + framework into Resources.
+VENDOR=vendor/mediaremote-adapter
+MRA_OUT=.build/vendor/MediaRemoteAdapter.framework
+if [ ! -f "$MRA_OUT/MediaRemoteAdapter" ] || \
+   [ -n "$(find "$VENDOR/src" "$VENDOR/include" -newer "$MRA_OUT/MediaRemoteAdapter" -print -quit 2>/dev/null)" ]; then
+    mkdir -p "$MRA_OUT"
+    clang -dynamiclib -fobjc-arc \
+        -I "$VENDOR/include" -I "$VENDOR/src" \
+        "$VENDOR"/src/adapter/*.m "$VENDOR"/src/private/MediaRemote.m "$VENDOR"/src/utility/*.m \
+        -framework Foundation -framework AppKit -framework UniformTypeIdentifiers \
+        -o "$MRA_OUT/MediaRemoteAdapter"
+    echo "built MediaRemoteAdapter.framework"
+fi
+
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp Sources/Islet/Resources/Info.plist "$APP/Contents/Info.plist"
 cp "$BIN" "$APP/Contents/MacOS/Islet"
+cp "$VENDOR/bin/mediaremote-adapter.pl" "$APP/Contents/Resources/"
+cp "$VENDOR/LICENSE" "$APP/Contents/Resources/mediaremote-adapter-LICENSE"
+rm -rf "$APP/Contents/Resources/MediaRemoteAdapter.framework"
+cp -R "$MRA_OUT" "$APP/Contents/Resources/"
 
 IDENTITY=$(security find-identity -v -p codesigning | awk -F'"' '/Apple Development/ {print $2; exit}')
 if [ -n "${IDENTITY:-}" ]; then

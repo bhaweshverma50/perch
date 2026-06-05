@@ -143,6 +143,61 @@ final class IslandMetricsTests: XCTestCase {
     }
 }
 
+final class MediaRemoteStreamTests: XCTestCase {
+    private func line(_ json: String) -> Data { Data(json.utf8) }
+
+    func testParseLineAcceptsDataAndIgnoresOthers() {
+        let p = MediaRemoteStream.parseLine(line(#"{"type":"data","diff":false,"payload":{"title":"A"}}"#))
+        XCTAssertEqual(p?.diff, false)
+        XCTAssertEqual(p?.payload["title"] as? String, "A")
+        XCTAssertNil(MediaRemoteStream.parseLine(line(#"{"type":"log","payload":{}}"#)))
+        XCTAssertNil(MediaRemoteStream.parseLine(line("garbage")))
+    }
+
+    func testMergeSemantics() {
+        let full = MediaRemoteStream.merge(base: ["title": "Old"],
+                                           update: ["title": "New", "playing": true], isDiff: false)
+        XCTAssertEqual(full["title"] as? String, "New")
+        let diffed = MediaRemoteStream.merge(base: full, update: ["playing": false], isDiff: true)
+        XCTAssertEqual(diffed["title"] as? String, "New", "diffs overlay, they don't replace")
+        XCTAssertEqual(diffed["playing"] as? Bool, false)
+        let cleared = MediaRemoteStream.merge(base: diffed, update: [:], isDiff: false)
+        XCTAssertTrue(cleared.isEmpty, "an empty FULL payload means nothing playing")
+    }
+
+    func testSnapshotMapping() {
+        let snap = MediaRemoteStream.snapshot(from: [
+            "title": "Come Inside", "artist": "Paul McCartney", "playing": true,
+            "elapsedTime": 86.9, "duration": 193.27,
+            "timestamp": "2026-06-05T09:26:02Z",
+            "bundleIdentifier": "com.spotify.client",
+        ], artworkChanged: false)
+        XCTAssertTrue(snap.hasItem)
+        XCTAssertEqual(snap.title, "Come Inside")
+        XCTAssertTrue(snap.playing)
+        XCTAssertEqual(snap.duration, 193.27)
+        XCTAssertEqual(snap.elapsed, 86.9)
+        XCTAssertEqual(snap.appBundleID, "com.spotify.client")
+        XCTAssertEqual(snap.elapsedAt, ISO8601DateFormatter().date(from: "2026-06-05T09:26:02Z"))
+
+        let empty = MediaRemoteStream.snapshot(from: [:], artworkChanged: false)
+        XCTAssertFalse(empty.hasItem, "no title → nothing playing")
+    }
+}
+
+@MainActor
+final class LockScreenTests: XCTestCase {
+    func testLockedIslandIsDisplayOnly() {
+        let s = IslandState()
+        s.screenLocked(true)
+        s.expand()
+        XCTAssertNotEqual(s.phase, .expanded, "locked = display-only, never interactive")
+        s.screenLocked(false)
+        s.expand()
+        XCTAssertEqual(s.phase, .expanded)
+    }
+}
+
 final class SwipeAccumulatorTests: XCTestCase {
     func testCrossesThresholdAndResets() {
         var acc = SwipeAccumulator(threshold: 40)

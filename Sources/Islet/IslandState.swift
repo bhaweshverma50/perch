@@ -162,7 +162,17 @@ final class IslandState: ObservableObject {
         }
     }
 
+    /// Lock screen = display-only: the resting surfaces (wings, glow) stay
+    /// visible, but the island never expands into its interactive form.
+    private(set) var isScreenLocked = false
+
+    func screenLocked(_ locked: Bool) {
+        isScreenLocked = locked
+        if locked { collapseNow() }
+    }
+
     func expand(showing newTab: IslandTab? = nil) {
+        guard !isScreenLocked else { return }
         cancelCollapse()
         if let newTab { tab = newTab }
         setPhase(.expanded)

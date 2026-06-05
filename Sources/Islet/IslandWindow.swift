@@ -109,6 +109,27 @@ final class IslandWindowController {
             return nil
         }
 
+        // Lock-screen presence (verified spike): the shielding level survives the
+        // lock screen when the panel may show without login. Elevate on lock so
+        // the compact wings / focus glow stay visible; restore on unlock. The
+        // island is display-only while locked (state gates expansion).
+        panel.canBecomeVisibleWithoutLogin = true
+        let dnc = DistributedNotificationCenter.default()
+        dnc.addObserver(forName: .init("com.apple.screenIsLocked"), object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.state.screenLocked(true)
+                self.panel.level = NSWindow.Level(rawValue: Int(CGShieldingWindowLevel()))
+            }
+        }
+        dnc.addObserver(forName: .init("com.apple.screenIsUnlocked"), object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.state.screenLocked(false)
+                self.panel.level = .statusBar
+            }
+        }
+
         // Trackpad swipes: scroll-down on the collapsed notch opens the island;
         // on the RAIL ROW of the open island, horizontal swipes cycle modules and
         // scroll-up collapses. Body-area scrolls pass through untouched so the
