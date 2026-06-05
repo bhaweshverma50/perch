@@ -133,11 +133,45 @@ final class IslandMetricsTests: XCTestCase {
                        "now-playing wings outrank the focus glow (which yields to a dot)")
         XCTAssertEqual(IslandState.resting(mediaPlaying: false, focusActive: true), .minimal)
         XCTAssertEqual(IslandState.resting(mediaPlaying: false, focusActive: false), .idle)
+        XCTAssertEqual(IslandState.resting(hudActive: true, mediaPlaying: false, focusActive: false),
+                       .compact, "a volume pill wakes the compact hull even with no music")
     }
 
     func testRailExcludesBar() {
         XCTAssertFalse(IslandTab.railTabs.contains(.bar), "Bar is a right-click surface, not a rail tab")
         XCTAssertEqual(IslandTab.railTabs.count, 6)
+    }
+}
+
+final class MediaParseTests: XCTestCase {
+    func testSpotifyPayloadConvertsMilliseconds() {
+        let np = MediaBridge.parseNowPlaying("1|Game Time|Future|42.5|302000", durationIsMilliseconds: true)
+        XCTAssertEqual(np, MediaBridge.NowPlaying(playing: true, title: "Game Time", artist: "Future",
+                                                  position: 42.5, duration: 302))
+    }
+
+    func testMusicPayloadKeepsSeconds() {
+        let np = MediaBridge.parseNowPlaying("0|Song|Artist|10|200", durationIsMilliseconds: false)
+        XCTAssertEqual(np?.duration, 200)
+        XCTAssertEqual(np?.playing, false)
+    }
+
+    func testArtistWithPipesSurvives() {
+        // Position/duration anchor from the END of the payload.
+        let np = MediaBridge.parseNowPlaying("1|Song|A|B|C|10|200", durationIsMilliseconds: false)
+        XCTAssertEqual(np?.artist, "A|B|C")
+        XCTAssertEqual(np?.position, 10)
+    }
+
+    func testMalformedPayloadReturnsNil() {
+        XCTAssertNil(MediaBridge.parseNowPlaying("garbage", durationIsMilliseconds: false))
+        XCTAssertNil(MediaBridge.parseNowPlaying("1|t|a|x|y", durationIsMilliseconds: false))
+    }
+
+    func testTimeString() {
+        XCTAssertEqual(MediaBridge.timeString(0), "0:00")
+        XCTAssertEqual(MediaBridge.timeString(61), "1:01")
+        XCTAssertEqual(MediaBridge.timeString(3599), "59:59")
     }
 }
 

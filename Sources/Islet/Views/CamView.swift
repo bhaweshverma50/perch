@@ -149,13 +149,12 @@ private struct CameraPreview: NSViewRepresentable {
         let view = PreviewNSView()
         view.previewLayer.session = session.session
         view.previewLayer.videoGravity = .resizeAspectFill
-        // Mirror like a mirror: opt out of the system's automatic mirroring
-        // decision and force it on, so the feed matches what a hand-held mirror
-        // would show regardless of the device's default orientation.
+        // Un-mirrored by user preference: show the feed as the camera sees it
+        // (like a photo, not a hand-held mirror).
         if let connection = view.previewLayer.connection,
            connection.isVideoMirroringSupported {
             connection.automaticallyAdjustsVideoMirroring = false
-            connection.isVideoMirrored = true
+            connection.isVideoMirrored = false
         }
         return view
     }

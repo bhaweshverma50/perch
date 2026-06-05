@@ -6,8 +6,14 @@
 	<string>com.islet.poc</string>
 	<key>CFBundleName</key>
 	<string>Islet</string>
+	<key>CFBundleExecutable</key>
+	<string>Islet</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
 	<string>0.2.0</string>
+	<key>LSUIElement</key>
+	<true/>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>Islet shows your upcoming events in the Today module of the island.</string>
 	<key>NSCameraUsageDescription</key>

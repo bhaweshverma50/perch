@@ -49,6 +49,7 @@ final class IslandState: ObservableObject {
     let menuBar = MenuBarItemsModel()
     let today = TodayModel()
     let shortcuts = ShortcutsModel()
+    let hud = HUDMonitor()
 
     /// Wired by the window controller: is the pointer REALLY inside the island hull?
     /// Resizing the panel rebuilds tracking areas, which fires a spurious mouseExited
@@ -95,18 +96,32 @@ final class IslandState: ObservableObject {
             }
             .store(in: &bag)
         media.startAmbientPolling()
+        // Volume keys flash a pill under the notch, briefly waking the compact hull.
+        hud.objectWillChange
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                DispatchQueue.main.async {
+                    self?.syncRestingPhase()
+                    self?.objectWillChange.send()
+                }
+            }
+            .store(in: &bag)
+        hud.start()
     }
 
     /// What the island shows when nobody is interacting — pure so the priority
-    /// (now-playing wings > focus glow > invisible) is unit-tested.
-    nonisolated static func resting(mediaPlaying: Bool, focusActive: Bool) -> IslandPhase {
-        if mediaPlaying { return .compact }
+    /// (HUD pill > now-playing wings > focus glow > invisible) is unit-tested.
+    nonisolated static func resting(hudActive: Bool = false, mediaPlaying: Bool,
+                                    focusActive: Bool) -> IslandPhase {
+        if hudActive || mediaPlaying { return .compact }
         if focusActive { return .minimal }
         return .idle
     }
 
     private var restingPhase: IslandPhase {
-        Self.resting(mediaPlaying: media.isPlaying, focusActive: pomodoro.isActive)
+        Self.resting(hudActive: hud.event != nil,
+                     mediaPlaying: media.isPlaying,
+                     focusActive: pomodoro.isActive)
     }
 
     private func setPhase(_ p: IslandPhase) {

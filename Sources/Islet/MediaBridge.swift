@@ -13,6 +13,8 @@ final class MediaBridge: ObservableObject {
     @Published private(set) var isPlaying = false
     @Published private(set) var sourceName: String?
     @Published private(set) var artwork: NSImage?
+    @Published private(set) var positionSeconds: Double = 0
+    @Published private(set) var durationSeconds: Double = 0
 
     private var timer: AnyCancellable?
     /// "title|artist" of the artwork currently loaded — refetch only on track change.
@@ -49,6 +51,16 @@ final class MediaBridge: ObservableObject {
     func nextTrack() { run("next track"); refresh() }
     func previousTrack() { run("previous track"); refresh() }
 
+    /// Scrub: jump to a fraction (0…1) of the current track. Both players take
+    /// `player position` in seconds.
+    func seek(toFraction fraction: Double) {
+        guard durationSeconds > 0 else { return }
+        let seconds = max(0, min(durationSeconds, fraction * durationSeconds))
+        run("set player position to \(seconds)")
+        positionSeconds = seconds   // optimistic — the next poll corrects drift
+        refresh()
+    }
+
     func refresh() {
         guard let player = activePlayer else {
             sourceName = nil
@@ -60,31 +72,64 @@ final class MediaBridge: ObservableObject {
             return
         }
         sourceName = player.rawValue
+        // NB: "st" is a RESERVED AppleScript token (the ordinal suffix in 1st) —
+        // a variable named st fails to compile and NSAppleScript just returns nil.
         let script = """
         tell application "\(player.rawValue)"
-            if player state is playing then
+            set playFlag to "0"
+            if player state is playing then set playFlag to "1"
+            try
                 set t to name of current track
                 set a to artist of current track
-                return "1|" & t & "|" & a
-            else
-                try
-                    set t to name of current track
-                    set a to artist of current track
-                    return "0|" & t & "|" & a
-                on error
-                    return "0|—|"
-                end try
-            end if
+                set p to player position
+                set d to duration of current track
+                return playFlag & "|" & t & "|" & a & "|" & p & "|" & d
+            on error
+                return playFlag & "|—||0|0"
+            end try
         end tell
         """
-        guard let out = runScript(script) else { return }
-        let parts = out.components(separatedBy: "|")
-        if parts.count >= 3 {
-            isPlaying = parts[0] == "1"
-            trackTitle = parts[1].isEmpty ? "—" : parts[1]
-            trackArtist = parts[2]
-            fetchArtworkIfTrackChanged(player: player)
-        }
+        guard let out = runScript(script),
+              let now = Self.parseNowPlaying(out, durationIsMilliseconds: player == .spotify)
+        else { return }
+        isPlaying = now.playing
+        trackTitle = now.title
+        trackArtist = now.artist
+        positionSeconds = now.position
+        durationSeconds = now.duration
+        fetchArtworkIfTrackChanged(player: player)
+    }
+
+    struct NowPlaying: Equatable {
+        let playing: Bool
+        let title: String
+        let artist: String
+        let position: Double
+        let duration: Double
+    }
+
+    /// Parse the "state|title|artist|position|duration" payload. Position/duration
+    /// anchor from the END so a "|" inside the ARTIST survives (a pipe inside the
+    /// title still bleeds — acceptable, the fields have no escaping). Spotify
+    /// reports duration in milliseconds, Music in seconds.
+    nonisolated static func parseNowPlaying(_ raw: String, durationIsMilliseconds: Bool) -> NowPlaying? {
+        let parts = raw.components(separatedBy: "|")
+        guard parts.count >= 5,
+              let position = Double(parts[parts.count - 2]),
+              let rawDuration = Double(parts[parts.count - 1]) else { return nil }
+        let title = parts[1].isEmpty ? "—" : parts[1]
+        let artist = parts[2..<(parts.count - 2)].joined(separator: "|")
+        return NowPlaying(playing: parts[0] == "1",
+                          title: title,
+                          artist: artist,
+                          position: position,
+                          duration: durationIsMilliseconds ? rawDuration / 1000 : rawDuration)
+    }
+
+    /// "m:ss" for scrubber time labels.
+    nonisolated static func timeString(_ seconds: Double) -> String {
+        let s = max(0, Int(seconds.rounded()))
+        return String(format: "%d:%02d", s / 60, s % 60)
     }
 
     // MARK: Artwork

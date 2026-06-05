@@ -90,7 +90,7 @@ struct MediaView: View {
     var body: some View {
         HStack(spacing: 14) {
             ArtworkThumb(image: media.artwork, size: 72, corner: 8)
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 5) {
                 Text(media.trackTitle)
                     .font(.system(size: 13, weight: .semibold))
                     .lineLimit(1)
@@ -98,13 +98,9 @@ struct MediaView: View {
                     .font(.system(size: 10.5))
                     .foregroundStyle(.white.opacity(0.55))
                     .lineLimit(1)
-                if let src = media.sourceName {
-                    Text(src.uppercased())
-                        .font(.system(size: 8, weight: .bold))
-                        .foregroundStyle(.white.opacity(0.35))
-                }
+                ScrubBar(media: media)
             }
-            Spacer()
+            .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 14) {
                 TransportButton(icon: "backward.fill") { media.previousTrack() }
                 TransportButton(icon: media.isPlaying ? "pause.fill" : "play.fill", size: 20) { media.playPause() }
@@ -113,6 +109,52 @@ struct MediaView: View {
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 4)
+    }
+}
+
+/// Drag-to-seek progress bar with time labels. While dragging, the fill follows
+/// the finger; on release the player jumps there and the next poll trues it up.
+struct ScrubBar: View {
+    @ObservedObject var media: MediaBridge
+    @State private var dragFraction: CGFloat?
+
+    var body: some View {
+        let duration = max(1, media.durationSeconds)
+        let fraction = dragFraction ?? CGFloat(media.positionSeconds / duration)
+        let shownSeconds = dragFraction.map { Double($0) * duration } ?? media.positionSeconds
+
+        HStack(spacing: 6) {
+            Text(MediaBridge.timeString(shownSeconds))
+                .font(.system(size: 9, weight: .medium).monospacedDigit())
+                .foregroundStyle(.white.opacity(0.45))
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(.white.opacity(0.14))
+                    Capsule()
+                        .fill(.white.opacity(dragFraction != nil ? 1 : 0.85))
+                        .frame(width: max(3, geo.size.width * min(1, max(0, fraction))))
+                }
+                .frame(height: dragFraction != nil ? 6 : 4)
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { v in
+                            dragFraction = min(1, max(0, v.location.x / geo.size.width))
+                        }
+                        .onEnded { v in
+                            media.seek(toFraction: Double(min(1, max(0, v.location.x / geo.size.width))))
+                            dragFraction = nil
+                        }
+                )
+                .animation(.easeOut(duration: 0.12), value: dragFraction != nil)
+            }
+            .frame(height: 12)
+            Text(MediaBridge.timeString(duration))
+                .font(.system(size: 9, weight: .medium).monospacedDigit())
+                .foregroundStyle(.white.opacity(0.45))
+        }
+        .disabled(media.durationSeconds <= 0)
     }
 }
 
