@@ -2,7 +2,7 @@ import AppKit
 import Combine
 
 enum IslandTab: String, CaseIterable, Identifiable {
-    case shelf, media, pomodoro, clipboard
+    case shelf, media, pomodoro, clipboard, bar
     var id: String { rawValue }
     var icon: String {
         switch self {
@@ -10,6 +10,7 @@ enum IslandTab: String, CaseIterable, Identifiable {
         case .media: return "play.circle"
         case .pomodoro: return "timer"
         case .clipboard: return "doc.on.clipboard"
+        case .bar: return "menubar.rectangle"
         }
     }
     var title: String {
@@ -18,6 +19,7 @@ enum IslandTab: String, CaseIterable, Identifiable {
         case .media: return "Media"
         case .pomodoro: return "Focus"
         case .clipboard: return "Clips"
+        case .bar: return "Bar"
         }
     }
 }
@@ -34,6 +36,17 @@ final class IslandState: ObservableObject {
     let clipboard = ClipboardHistory()
     let stats = SystemStats()
     let media = MediaBridge()
+    let menuBar = MenuBarItemsModel()
+
+    init() {
+        // Forwarded clicks must not land on our own floating panel.
+        menuBar.collapseIsland = { [weak self] in
+            guard let self, self.isExpanded else { return }
+            self.cancelCollapse()
+            self.isExpanded = false
+            self.onExpansionChange?(false)
+        }
+    }
 
     /// Collapse with a grace period so brief mouse exits (e.g. crossing to a tab) don't
     /// slam the island shut. Re-entering cancels the pending collapse.

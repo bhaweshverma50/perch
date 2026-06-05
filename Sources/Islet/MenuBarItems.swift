@@ -1,0 +1,298 @@
+import AppKit
+import ApplicationServices
+import ScreenCaptureKit
+
+// MARK: - Pure classification (unit-tested)
+
+/// One status-item window as reported by the window server, in CG (top-left-origin)
+/// global coordinates.
+struct MenuBarItemRecord: Equatable {
+    let windowID: CGWindowID
+    let frame: CGRect
+    let ownerPID: Int32
+    let ownerName: String
+    let name: String?
+    let isOnscreen: Bool
+}
+
+enum MenuBarItemClass { case visible, hidden, ignore }
+
+enum MenuBarItemClassifier {
+    /// Status-level windows fall into three buckets:
+    /// - on this screen's menu-bar row and actually displayed → visible item
+    /// - on this row but not displayed → hidden item. macOS either parks these far
+    ///   offscreen (x ≈ -4000, behind the overflow chevron) or — with the overflow
+    ///   expanded — positions them INSIDE the notch span and suppresses them. The
+    ///   window server's onscreen flag is the one signal that covers both.
+    /// - everything else (our own windows, the ~5000pt host strip, other displays'
+    ///   rows) → ignore
+    /// `ownFrames` (CG coords) is required because in modern macOS EVERY status-item
+    /// window is owned by Control Centre — our own capsule can't be excluded by pid
+    /// or window ID, only by where it sits.
+    static func classify(_ rec: MenuBarItemRecord, screenCG: CGRect, ownPID: Int32,
+                         ownFrames: [CGRect] = []) -> MenuBarItemClass {
+        if rec.ownerPID == ownPID { return .ignore }
+        if ownFrames.contains(where: {
+            abs($0.minX - rec.frame.minX) <= 6 && abs($0.minY - rec.frame.minY) <= 6
+        }) { return .ignore }                                   // our own capsule
+        if rec.frame.width >= 500 { return .ignore }            // menu bar host strip
+        if abs(rec.frame.minY - screenCG.minY) > 4 { return .ignore }  // another display's row
+        return rec.isOnscreen ? .visible : .hidden
+    }
+}
+
+// MARK: - Live model
+
+struct BarItem: Identifiable {
+    let id: CGWindowID
+    let frame: CGRect          // CG top-left global coords
+    let isHidden: Bool         // parked offscreen by macOS (notch / overflow chevron)
+    let ownerName: String
+    let name: String?
+    var image: CGImage?
+}
+
+/// Mirrors the menu-bar status items into the island: enumerates the status-level
+/// windows, captures each one's live pixels via ScreenCaptureKit (works even for
+/// items macOS parked offscreen), and forwards clicks back to the real items.
+@MainActor
+final class MenuBarItemsModel: ObservableObject {
+    @Published private(set) var visible: [BarItem] = []
+    @Published private(set) var hidden: [BarItem] = []
+    @Published private(set) var isRefreshing = false
+    @Published private(set) var needsScreenRecording = false
+    @Published private(set) var needsAccessibility = false
+    @Published private(set) var note: String?
+
+    /// Wired by IslandState: collapse the island before forwarding synthetic clicks —
+    /// the expanded panel floats over the menu bar and would eat them otherwise.
+    var collapseIsland: (() -> Void)?
+
+    private var screenCG: CGRect = .zero
+    private var lastGeometry: NotchGeometry?
+    /// SCK can't screenshot windows the server isn't compositing (parked items), but
+    /// any item captured while revealed keeps its last-known pixels here — so hidden
+    /// chips show real icons once the overflow has been open even once.
+    private var imageCache: [CGWindowID: CGImage] = [:]
+
+    /// The screen's menu-bar row in CG (top-left-origin) global coordinates.
+    private static func cgRect(of appKitScreen: CGRect) -> CGRect {
+        let primaryMaxY = NSScreen.screens.first?.frame.maxY ?? appKitScreen.maxY
+        return CGRect(x: appKitScreen.minX, y: primaryMaxY - appKitScreen.maxY,
+                      width: appKitScreen.width, height: appKitScreen.height)
+    }
+
+    func refresh(geometry: NotchGeometry) async {
+        guard !isRefreshing else { return }
+        guard CGPreflightScreenCaptureAccess() else {
+            needsScreenRecording = true
+            return
+        }
+        needsScreenRecording = false
+        isRefreshing = true
+        defer { isRefreshing = false }
+
+        lastGeometry = geometry
+        screenCG = Self.cgRect(of: geometry.screen)
+        let records = Self.statusItemRecords()
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        // Our own windows' frames, flipped into CG (top-left) coordinates — the only
+        // way to recognise our capsule among the CC-owned status windows.
+        let primaryMaxY = NSScreen.screens.first?.frame.maxY ?? 0
+        let ownFrames = NSApp.windows.map { w -> CGRect in
+            let f = w.frame
+            return CGRect(x: f.minX, y: primaryMaxY - f.maxY, width: f.width, height: f.height)
+        }
+
+        var vis: [BarItem] = [], hid: [BarItem] = []
+        for rec in records {
+            switch MenuBarItemClassifier.classify(rec, screenCG: screenCG, ownPID: ownPID,
+                                                  ownFrames: ownFrames) {
+            case .visible:
+                vis.append(BarItem(id: rec.windowID, frame: rec.frame, isHidden: false,
+                                   ownerName: rec.ownerName, name: rec.name, image: nil))
+            case .hidden:
+                hid.append(BarItem(id: rec.windowID, frame: rec.frame, isHidden: true,
+                                   ownerName: rec.ownerName, name: rec.name, image: nil))
+            case .ignore:
+                break
+            }
+        }
+        vis.sort { $0.frame.minX < $1.frame.minX }
+        hid.sort { $0.frame.minX < $1.frame.minX }
+
+        // Capture live pixels for every item — desktop-independent capture reads the
+        // window's own backing store, so even parked-offscreen items render.
+        do {
+            let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+            let byID = Dictionary(uniqueKeysWithValues: content.windows.map { ($0.windowID, $0) })
+            for i in vis.indices {
+                vis[i].image = await Self.capture(byID[vis[i].id]) ?? imageCache[vis[i].id]
+                if let img = vis[i].image { imageCache[vis[i].id] = img }
+            }
+            for i in hid.indices {
+                hid[i].image = await Self.capture(byID[hid[i].id]) ?? imageCache[hid[i].id]
+                if let img = hid[i].image { imageCache[hid[i].id] = img }
+            }
+        } catch {
+            note = "Couldn't capture the menu bar (\(error.localizedDescription))"
+        }
+
+        visible = vis
+        hidden = hid
+    }
+
+    private static func statusItemRecords() -> [MenuBarItemRecord] {
+        let info = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] ?? []
+        return info.compactMap { w in
+            guard (w[kCGWindowLayer as String] as? Int) == 25,   // NSStatusWindowLevel
+                  let num = w[kCGWindowNumber as String] as? CGWindowID,
+                  let b = w[kCGWindowBounds as String] as? [String: CGFloat] else { return nil }
+            return MenuBarItemRecord(
+                windowID: num,
+                frame: CGRect(x: b["X"] ?? 0, y: b["Y"] ?? 0,
+                              width: b["Width"] ?? 0, height: b["Height"] ?? 0),
+                ownerPID: Int32(w[kCGWindowOwnerPID as String] as? Int ?? 0),
+                ownerName: w[kCGWindowOwnerName as String] as? String ?? "?",
+                name: w[kCGWindowName as String] as? String,
+                isOnscreen: (w[kCGWindowIsOnscreen as String] as? Bool) ?? false)
+        }
+    }
+
+    private static func capture(_ window: SCWindow?) async -> CGImage? {
+        guard let window else { return nil }
+        let cfg = SCStreamConfiguration()
+        cfg.width = max(2, Int(window.frame.width) * 2)     // 2x for Retina chips
+        cfg.height = max(2, Int(window.frame.height) * 2)
+        cfg.showsCursor = false
+        cfg.backgroundColor = .clear
+        cfg.ignoreShadowsSingleWindow = true
+        let filter = SCContentFilter(desktopIndependentWindow: window)
+        return try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg)
+    }
+
+    // MARK: Activation
+
+    /// Open a status item. Preferred path is a positionless AXPress on the item's
+    /// AX element — it works even for items the notch suppresses, never moves the
+    /// user's cursor, and the opened menu draws above the island. Synthetic clicks
+    /// are the fallback, and require collapsing the island first (the expanded panel
+    /// floats over the menu bar and would swallow them).
+    func activate(_ item: BarItem) async {
+        guard AXIsProcessTrustedWithOptions(
+            [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary) else {
+            needsAccessibility = true
+            return
+        }
+        needsAccessibility = false
+
+        // 1) AX: every app exposes its menu extras with REAL positions — even the
+        //    ones macOS suppresses under the notch. Match by frame, press.
+        let frame = item.frame
+        let pressed = await Task.detached { Self.axPressExtra(matching: frame) }.value
+        if pressed {
+            scheduleRefresh()
+            return
+        }
+
+        // 2) Visible item without an AX match: forward a real click at its position.
+        if !item.isHidden {
+            collapseIsland?()
+            try? await Task.sleep(for: .milliseconds(450))   // panel shrink settles
+            await Self.click(at: CGPoint(x: item.frame.midX, y: item.frame.midY))
+            scheduleRefresh()
+            return
+        }
+
+        // 3) Parked item with no AX identity (rare): the overflow-chevron dance —
+        //    click the chevron so macOS reveals the parked items, then click ours.
+        guard let chevron = visible.first else {
+            note = "Couldn't reach that item"
+            return
+        }
+        note = "Revealing…"
+        defer { note = nil }
+        collapseIsland?()
+        try? await Task.sleep(for: .milliseconds(450))
+        await Self.click(at: CGPoint(x: chevron.frame.midX, y: chevron.frame.midY))
+        for _ in 0..<20 {
+            try? await Task.sleep(for: .milliseconds(100))
+            if let f = Self.currentFrame(of: item.id), Self.isOnscreen(item.id),
+               f.minX >= screenCG.minX, f.maxX <= screenCG.maxX {
+                try? await Task.sleep(for: .milliseconds(150))   // let the slide settle
+                await Self.click(at: CGPoint(x: f.midX, y: f.midY))
+                scheduleRefresh()
+                return
+            }
+        }
+        note = "macOS won't reveal that item right now"
+        scheduleRefresh()
+    }
+
+    /// Scan every running app's AXExtrasMenuBar for the element whose position falls
+    /// inside the given window frame, and press it. Suppressed items keep their real
+    /// under-notch positions in AX, which is what makes this work at all.
+    nonisolated private static func axPressExtra(matching frame: CGRect) -> Bool {
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        let hitBox = frame.insetBy(dx: -4, dy: -4)
+        for app in NSWorkspace.shared.runningApplications where app.processIdentifier != ownPID {
+            let ax = AXUIElementCreateApplication(app.processIdentifier)
+            AXUIElementSetMessagingTimeout(ax, 0.3)   // don't hang on busy apps
+            var barRef: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(ax, "AXExtrasMenuBar" as CFString, &barRef) == .success,
+                  let bar = barRef, CFGetTypeID(bar) == AXUIElementGetTypeID() else { continue }
+            var kidsRef: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(bar as! AXUIElement, kAXChildrenAttribute as CFString, &kidsRef) == .success,
+                  let kids = kidsRef as? [AXUIElement] else { continue }
+            for kid in kids {
+                var posRef: CFTypeRef?
+                guard AXUIElementCopyAttributeValue(kid, kAXPositionAttribute as CFString, &posRef) == .success,
+                      let pv = posRef, CFGetTypeID(pv) == AXValueGetTypeID() else { continue }
+                var pos = CGPoint.zero
+                AXValueGetValue(pv as! AXValue, .cgPoint, &pos)
+                guard hitBox.contains(pos) else { continue }
+                // AXPress blocks while the menu tracks and often reports
+                // cannot-complete even though the menu opened — fire and trust it.
+                AXUIElementSetMessagingTimeout(kid, 0.3)
+                AXUIElementPerformAction(kid, kAXPressAction as CFString)
+                return true
+            }
+        }
+        return false
+    }
+
+    /// Re-mirror the bar shortly after forwarding a click — revealed items get
+    /// captured (feeding the image cache) and the visible/hidden split stays honest.
+    private func scheduleRefresh() {
+        guard let geometry = lastGeometry else { return }
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(700))
+            await self?.refresh(geometry: geometry)
+        }
+    }
+
+    private static func isOnscreen(_ windowID: CGWindowID) -> Bool {
+        guard let info = CGWindowListCreateDescriptionFromArray([windowID] as CFArray) as? [[String: Any]] else { return false }
+        return (info.first?[kCGWindowIsOnscreen as String] as? Bool) ?? false
+    }
+
+    private static func currentFrame(of windowID: CGWindowID) -> CGRect? {
+        guard let info = CGWindowListCreateDescriptionFromArray([windowID] as CFArray) as? [[String: Any]],
+              let b = info.first?[kCGWindowBounds as String] as? [String: CGFloat] else { return nil }
+        return CGRect(x: b["X"] ?? 0, y: b["Y"] ?? 0, width: b["Width"] ?? 0, height: b["Height"] ?? 0)
+    }
+
+    private static func click(at point: CGPoint) async {
+        let down = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown,
+                           mouseCursorPosition: point, mouseButton: .left)
+        let up = CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp,
+                         mouseCursorPosition: point, mouseButton: .left)
+        down?.post(tap: .cghidEventTap)
+        try? await Task.sleep(for: .milliseconds(40))
+        up?.post(tap: .cghidEventTap)
+    }
+
+    func requestScreenRecording() {
+        CGRequestScreenCaptureAccess()
+    }
+}

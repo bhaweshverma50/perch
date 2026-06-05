@@ -2,11 +2,12 @@ import SwiftUI
 
 /// Inside of the open island: glance strip on top, icon tabs, then the active module.
 struct ExpandedContent: View {
+    let geometry: NotchGeometry
     @EnvironmentObject var state: IslandState
 
     var body: some View {
         VStack(spacing: 10) {
-            GlanceStrip(stats: state.stats)
+            GlanceStrip(stats: state.stats, deadZoneWidth: geometry.contentDeadZoneWidth)
             HStack(spacing: 6) {
                 ForEach(IslandTab.allCases) { tab in
                     TabChip(tab: tab, isActive: state.tab == tab) {
@@ -20,6 +21,7 @@ struct ExpandedContent: View {
                 case .media: MediaView(media: state.media)
                 case .pomodoro: PomodoroView(model: state.pomodoro)
                 case .clipboard: ClipboardView(history: state.clipboard)
+                case .bar: BarView(model: state.menuBar, geometry: geometry)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -65,30 +67,26 @@ struct TabChip: View {
 
 struct GlanceStrip: View {
     @ObservedObject var stats: SystemStats
-    @State private var now = Date()
-    private let clock = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+    /// Width of the top-center strip the hardware notch physically occludes. Content
+    /// flanks it Dynamic-Island-style — anything inside is invisible to the user even
+    /// though screenshots happily render it.
+    var deadZoneWidth: CGFloat = 0
 
     var body: some View {
-        HStack(spacing: 14) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(now, format: .dateTime.hour().minute())
-                    .font(.system(size: 17, weight: .bold, design: .rounded))
-                    .monospacedDigit()
-                Text(now, format: .dateTime.weekday(.abbreviated).day().month(.abbreviated))
-                    .font(.system(size: 9.5, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.55))
-            }
-            Spacer()
-            if let pct = stats.batteryPercent {
-                GlanceCell(icon: stats.isCharging ? "battery.100.bolt" : "battery.75",
-                           value: "\(pct)%",
-                           tint: pct <= 20 ? .red : (stats.isCharging ? .green : .white))
-            }
+        // Clock and battery already live in the menu bar — only show what macOS
+        // doesn't: live CPU and RAM, flanking the cutout Dynamic-Island-style.
+        HStack(spacing: 0) {
             GlanceCell(icon: "cpu", value: stats.cpuUsage.formatted(.percent.precision(.fractionLength(0))), tint: .white)
+                .fixedSize(horizontal: true, vertical: false)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+
+            Color.clear.frame(width: deadZoneWidth, height: 1)   // ← hardware notch lives here
+
             GlanceCell(icon: "memorychip", value: String(format: "%.1fG", stats.ramUsedGB), tint: .white)
+                .fixedSize(horizontal: true, vertical: false)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .foregroundStyle(.white)
-        .onReceive(clock) { now = $0 }
     }
 }
 

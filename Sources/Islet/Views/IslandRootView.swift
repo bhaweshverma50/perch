@@ -5,9 +5,16 @@ import UniformTypeIdentifiers
 /// The window is top-anchored, so the shape grows downward/outward like Dynamic Island.
 struct IslandRootView: View {
     let geometry: NotchGeometry
+    // Observed directly (not via state) — nested ObservableObjects don't propagate,
+    // and the collapsed shape must grow its lip the moment the glow starts.
+    @ObservedObject var pomodoro: PomodoroModel
     @EnvironmentObject var state: IslandState
 
-    private var collapsedSize: CGSize { geometry.collapsedRect.size }
+    /// Idle: exactly the hardware notch (invisible behind the bezel, never over
+    /// windows). Glowing: plus the lip so the progress bar has visible pixels.
+    private var collapsedSize: CGSize {
+        pomodoro.isActive ? geometry.glowRect.size : geometry.collapsedRect.size
+    }
     private var expandedSize: CGSize { NotchGeometry.expandedSize }
 
     var body: some View {
@@ -28,15 +35,15 @@ struct IslandRootView: View {
                 .fill(.black)
                 .overlay(alignment: .bottom) {
                     // Collapsed pomodoro glow: a progress line peeking under the notch.
-                    if !expanded && state.pomodoro.isActive {
-                        PomodoroGlowBar(model: state.pomodoro)
+                    if !expanded && pomodoro.isActive {
+                        PomodoroGlowBar(model: pomodoro)
                             .padding(.horizontal, 14)
                             .padding(.bottom, 2)
                     }
                 }
                 .overlay {
                     if expanded {
-                        ExpandedContent()
+                        ExpandedContent(geometry: geometry)
                             .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
                     } else if geometry.isSynthetic {
                         // On notchless displays show a faint capsule hint so the POC is findable.

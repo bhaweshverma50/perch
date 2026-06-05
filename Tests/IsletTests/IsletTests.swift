@@ -5,12 +5,29 @@ final class NotchGeometryTests: XCTestCase {
     let geo = NotchGeometry(screen: CGRect(x: 0, y: 0, width: 1512, height: 982),
                             notchWidth: 200, notchHeight: 32, isSynthetic: false)
 
-    func testCollapsedRectHugsTopCenterWithLip() {
+    func testCollapsedRectHugsNotchExactly() {
         let r = geo.collapsedRect
         XCTAssertEqual(r.midX, 756, accuracy: 0.5)
         XCTAssertEqual(r.maxY, 982, accuracy: 0.5)                  // top-anchored
-        XCTAssertEqual(r.height, 32 + NotchGeometry.lip)            // notch + visible lip
+        XCTAssertEqual(r.height, 32, "idle collapsed rect must match the hardware notch — no lip poking over windows")
         XCTAssertEqual(r.width, 200)
+    }
+
+    func testGlowRectAddsLipOnHardwareOnly() {
+        // Pomodoro glow needs pixels BELOW the notch (the notch occludes its own bounds)…
+        let r = geo.glowRect
+        XCTAssertEqual(r.height, 32 + NotchGeometry.lip)
+        XCTAssertEqual(r.maxY, 982, accuracy: 0.5)
+        // …but a synthetic pill is fully visible already, so no lip there.
+        let synth = NotchGeometry(screen: geo.screen, notchWidth: 220, notchHeight: 24, isSynthetic: true)
+        XCTAssertEqual(synth.glowRect, synth.collapsedRect)
+    }
+
+    func testContentDeadZoneCoversNotchOnHardwareOnly() {
+        // Expanded layouts must keep content out of the physically-occluded center strip.
+        XCTAssertGreaterThanOrEqual(geo.contentDeadZoneWidth, geo.notchWidth)
+        let synth = NotchGeometry(screen: geo.screen, notchWidth: 220, notchHeight: 24, isSynthetic: true)
+        XCTAssertEqual(synth.contentDeadZoneWidth, 0)
     }
 
     func testExpandedRectStaysTopAnchoredAndCentered() {
@@ -27,6 +44,60 @@ final class NotchGeometryTests: XCTestCase {
                               notchWidth: 220, notchHeight: 24, isSynthetic: true)
         XCTAssertEqual(g.collapsedRect.midX, -1500, accuracy: 0.5)
         XCTAssertEqual(g.collapsedRect.maxY, 900, accuracy: 0.5)
+    }
+}
+
+final class MenuBarItemClassifierTests: XCTestCase {
+    // CG (top-left-origin) coords: built-in display row sits at y=0; a display whose
+    // top is 98pt above the primary's top has its row at y=-98.
+    let screenCG = CGRect(x: 0, y: 0, width: 1512, height: 982)
+    let ownPID: Int32 = 42
+
+    func rec(x: CGFloat, y: CGFloat = 0, w: CGFloat = 34, pid: Int32 = 99, on: Bool = true) -> MenuBarItemRecord {
+        MenuBarItemRecord(windowID: 1, frame: CGRect(x: x, y: y, width: w, height: 33),
+                          ownerPID: pid, ownerName: "Control Centre", name: nil, isOnscreen: on)
+    }
+
+    func testOnscreenItemClassifiesVisible() {
+        XCTAssertEqual(MenuBarItemClassifier.classify(rec(x: 1200), screenCG: screenCG, ownPID: ownPID), .visible)
+    }
+
+    func testParkedOffscreenItemClassifiesHidden() {
+        // macOS parks overflow items (hidden behind the notch / chevron) at x ≈ -4000.
+        XCTAssertEqual(MenuBarItemClassifier.classify(rec(x: -4073, on: false), screenCG: screenCG, ownPID: ownPID), .hidden)
+    }
+
+    func testNotchOccludedItemClassifiesHidden() {
+        // With the overflow expanded, macOS positions items it can't fit INSIDE the
+        // notch span and suppresses them — in-bounds x, but not displayed.
+        XCTAssertEqual(MenuBarItemClassifier.classify(rec(x: 769, on: false), screenCG: screenCG, ownPID: ownPID), .hidden)
+    }
+
+    func testHostStripIsIgnored() {
+        // The ~5000pt-wide menu bar host window is not an item.
+        XCTAssertEqual(MenuBarItemClassifier.classify(rec(x: -3924, w: 5016), screenCG: screenCG, ownPID: ownPID), .ignore)
+    }
+
+    func testOtherDisplayRowIsIgnored() {
+        // Items belonging to another display's menu bar sit at that display's CG top.
+        XCTAssertEqual(MenuBarItemClassifier.classify(rec(x: -300, y: -98), screenCG: screenCG, ownPID: ownPID), .ignore)
+    }
+
+    func testOwnWindowsAreIgnored() {
+        XCTAssertEqual(MenuBarItemClassifier.classify(rec(x: 700, pid: 42), screenCG: screenCG, ownPID: ownPID), .ignore)
+    }
+
+    func testOwnCapsuleIsIgnoredByFrame() {
+        // Status-item windows are ALL owned by Control Centre — our own capsule can
+        // only be recognised by its frame.
+        let capsule = CGRect(x: 769, y: 0, width: 38, height: 33)
+        XCTAssertEqual(MenuBarItemClassifier.classify(rec(x: 769, w: 38, on: false),
+                                                      screenCG: screenCG, ownPID: ownPID,
+                                                      ownFrames: [capsule]), .ignore)
+        // …but a different item at another position is untouched.
+        XCTAssertEqual(MenuBarItemClassifier.classify(rec(x: 839, on: false),
+                                                      screenCG: screenCG, ownPID: ownPID,
+                                                      ownFrames: [capsule]), .hidden)
     }
 }
 

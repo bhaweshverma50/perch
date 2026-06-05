@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 /// Borderless, non-activating panel that floats over the notch / menu-bar area.
@@ -33,6 +34,13 @@ final class IslandWindowController {
     let panel: IslandPanel
     let geometry: NotchGeometry
     private let state: IslandState
+    private var bag = Set<AnyCancellable>()
+
+    /// While collapsed the panel hugs the notch exactly (invisible, click-honest);
+    /// it gains the lip only while the pomodoro glow needs pixels below the bezel.
+    private var desiredCollapsedRect: CGRect {
+        state.pomodoro.isActive ? geometry.glowRect : geometry.collapsedRect
+    }
 
     init(state: IslandState) {
         self.state = state
@@ -42,7 +50,7 @@ final class IslandWindowController {
                              notchWidth: 220, notchHeight: 24, isSynthetic: true)
 
         panel = IslandPanel(contentRect: geometry.collapsedRect)
-        let root = IslandRootView(geometry: geometry)
+        let root = IslandRootView(geometry: geometry, pomodoro: state.pomodoro)
             .environmentObject(state)
         let hosting = NSHostingView(rootView: root)
         hosting.frame = NSRect(origin: .zero, size: geometry.collapsedRect.size)
@@ -63,11 +71,27 @@ final class IslandWindowController {
             } else {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.38) { [weak self] in
                     guard let self, !self.state.isExpanded else { return }
-                    self.panel.setFrame(self.geometry.collapsedRect, display: true)
+                    self.panel.setFrame(self.desiredCollapsedRect, display: true)
                 }
             }
         }
 
+        // Pomodoro start/stop changes whether the collapsed panel needs the glow lip.
+        // objectWillChange fires BEFORE the mutation, so re-evaluate on the next runloop
+        // turn. Ticks while running are no-ops (target rect unchanged).
+        state.pomodoro.objectWillChange
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                DispatchQueue.main.async { self?.syncCollapsedFrame() }
+            }
+            .store(in: &bag)
+
         panel.orderFrontRegardless()
+    }
+
+    private func syncCollapsedFrame() {
+        guard !state.isExpanded else { return }
+        let target = desiredCollapsedRect
+        if panel.frame != target { panel.setFrame(target, display: true) }
     }
 }

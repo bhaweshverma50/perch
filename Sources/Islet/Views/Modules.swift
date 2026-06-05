@@ -153,6 +153,114 @@ struct PomodoroView: View {
     }
 }
 
+// MARK: - Bar — every menu-bar status item, including the ones the notch hides
+
+struct BarView: View {
+    @ObservedObject var model: MenuBarItemsModel
+    let geometry: NotchGeometry
+
+    var body: some View {
+        Group {
+            if model.needsScreenRecording {
+                VStack(spacing: 8) {
+                    Image(systemName: "rectangle.dashed.badge.record")
+                        .font(.system(size: 20))
+                        .foregroundStyle(.white.opacity(0.4))
+                    Text("Islet needs Screen Recording access to mirror the menu bar")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.white.opacity(0.6))
+                        .multilineTextAlignment(.center)
+                    Button("Allow in System Settings") { model.requestScreenRecording() }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                VStack(alignment: .leading, spacing: 7) {
+                    if !model.hidden.isEmpty {
+                        BarRow(label: "Hidden by the notch", items: model.hidden, model: model, accent: true)
+                    }
+                    BarRow(label: "In the menu bar", items: model.visible, model: model, accent: false)
+                    HStack {
+                        if let note = model.note {
+                            Text(note).font(.system(size: 9)).foregroundStyle(.orange)
+                        } else if model.needsAccessibility {
+                            Text("Grant Accessibility to click items from here")
+                                .font(.system(size: 9)).foregroundStyle(.orange)
+                        } else {
+                            Text("Click any item to open it — hidden ones are revealed first")
+                                .font(.system(size: 9)).foregroundStyle(.white.opacity(0.35))
+                        }
+                        Spacer()
+                        Button {
+                            Task { await model.refresh(geometry: geometry) }
+                        } label: {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.system(size: 10, weight: .semibold))
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.white.opacity(0.55))
+                    }
+                }
+            }
+        }
+        .task { await model.refresh(geometry: geometry) }
+    }
+}
+
+private struct BarRow: View {
+    let label: String
+    let items: [BarItem]
+    let model: MenuBarItemsModel
+    let accent: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(label.uppercased())
+                .font(.system(size: 8, weight: .bold))
+                .foregroundStyle(accent ? .orange.opacity(0.85) : .white.opacity(0.35))
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 4) {
+                    ForEach(items) { item in
+                        BarChip(item: item) {
+                            Task { await model.activate(item) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct BarChip: View {
+    let item: BarItem
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Group {
+                if let cg = item.image {
+                    Image(decorative: cg, scale: 2)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                } else {
+                    Image(systemName: "questionmark.app.dashed")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.white.opacity(0.4))
+                }
+            }
+            .frame(height: 21)
+            .frame(minWidth: 24)
+            .padding(.horizontal, 3)
+            .padding(.vertical, 3)
+            .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 6))
+            .contentShape(RoundedRectangle(cornerRadius: 6))
+        }
+        .buttonStyle(.plain)
+        .help(item.name ?? item.ownerName)
+    }
+}
+
 // MARK: - Clipboard history
 
 struct ClipboardView: View {

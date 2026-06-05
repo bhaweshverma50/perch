@@ -12,20 +12,36 @@ struct NotchGeometry: Equatable {
     /// True when there is no hardware notch and we render a visible pill instead.
     let isSynthetic: Bool
 
-    /// How far the collapsed shape peeks below the hardware notch. The physical notch
-    /// occludes everything inside its own bounds, so without this lip nothing collapsed
-    /// would ever be visible (pomodoro glow, drop highlight).
+    /// How far the glow shape peeks below the hardware notch. The physical notch
+    /// occludes everything inside its own bounds, so without this lip the collapsed
+    /// pomodoro glow would never be visible. Only used while something needs to show.
     static let lip: CGFloat = 6
-    static let expandedSize = CGSize(width: 500, height: 230)
+    static let expandedSize = CGSize(width: 580, height: 230)
 
-    /// Collapsed window rect: hugs the notch, top-anchored, centered.
+    /// Collapsed window rect: hugs the hardware notch EXACTLY — fully occluded by the
+    /// bezel, so idle Islet is invisible and never paints over windows below the bar.
     var collapsedRect: CGRect {
-        let h = notchHeight + Self.lip
-        return CGRect(x: screen.midX - notchWidth / 2,
-                      y: screen.maxY - h,
-                      width: notchWidth,
-                      height: h)
+        CGRect(x: screen.midX - notchWidth / 2,
+               y: screen.maxY - notchHeight,
+               width: notchWidth,
+               height: notchHeight)
     }
+
+    /// Collapsed rect plus the visible lip below the notch — swapped in only while the
+    /// collapsed state has something to show (pomodoro glow). Synthetic pills are fully
+    /// visible already, so they never need the lip.
+    var glowRect: CGRect {
+        guard !isSynthetic else { return collapsedRect }
+        var r = collapsedRect
+        r.origin.y -= Self.lip
+        r.size.height += Self.lip
+        return r
+    }
+
+    /// Width of the top-center strip of the EXPANDED island that the hardware notch
+    /// physically occludes (plus breathing room). Expanded layouts must keep content
+    /// out of it — screenshots show those pixels, eyes don't.
+    var contentDeadZoneWidth: CGFloat { isSynthetic ? 0 : notchWidth + 24 }
 
     /// Expanded window rect: top-anchored, centered over the notch.
     var expandedRect: CGRect {
