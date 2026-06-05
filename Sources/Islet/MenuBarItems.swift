@@ -229,12 +229,16 @@ final class MenuBarItemsModel: ObservableObject {
         scheduleRefresh()
     }
 
-    /// Scan every running app's AXExtrasMenuBar for the element whose position falls
-    /// inside the given window frame, and press it. Suppressed items keep their real
-    /// under-notch positions in AX, which is what makes this work at all.
+    /// Scan every running app's AXExtrasMenuBar for the element matching the given
+    /// window frame, and press it. Suppressed items keep their real under-notch
+    /// positions in AX, which is what makes this work at all.
+    ///
+    /// Adjacent status items sit edge-to-edge, so loose containment matches the
+    /// NEIGHBOUR's element too (Cursor's chip was opening Zoom's menu). Collect every
+    /// candidate and press only the globally CLOSEST one to the item's origin.
     nonisolated private static func axPressExtra(matching frame: CGRect) -> Bool {
         let ownPID = ProcessInfo.processInfo.processIdentifier
-        let hitBox = frame.insetBy(dx: -4, dy: -4)
+        var best: (element: AXUIElement, distance: CGFloat)?
         for app in NSWorkspace.shared.runningApplications where app.processIdentifier != ownPID {
             let ax = AXUIElementCreateApplication(app.processIdentifier)
             AXUIElementSetMessagingTimeout(ax, 0.3)   // don't hang on busy apps
@@ -250,15 +254,18 @@ final class MenuBarItemsModel: ObservableObject {
                       let pv = posRef, CFGetTypeID(pv) == AXValueGetTypeID() else { continue }
                 var pos = CGPoint.zero
                 AXValueGetValue(pv as! AXValue, .cgPoint, &pos)
-                guard hitBox.contains(pos) else { continue }
-                // AXPress blocks while the menu tracks and often reports
-                // cannot-complete even though the menu opened — fire and trust it.
-                AXUIElementSetMessagingTimeout(kid, 0.3)
-                AXUIElementPerformAction(kid, kAXPressAction as CFString)
-                return true
+                let distance = abs(pos.x - frame.minX) + abs(pos.y - frame.minY)
+                if distance <= 10, distance < (best?.distance ?? .infinity) {
+                    best = (kid, distance)
+                }
             }
         }
-        return false
+        guard let best else { return false }
+        // AXPress blocks while the menu tracks and often reports cannot-complete
+        // even though the menu opened — fire and trust it.
+        AXUIElementSetMessagingTimeout(best.element, 0.3)
+        AXUIElementPerformAction(best.element, kAXPressAction as CFString)
+        return true
     }
 
     /// Re-mirror the bar shortly after forwarding a click — revealed items get
