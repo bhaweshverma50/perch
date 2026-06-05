@@ -1,21 +1,24 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The island itself: a black notch-hugging shape that springs into a panel on hover.
-/// The window is top-anchored, so the shape grows downward/outward like Dynamic Island.
+/// The island itself: a black notch-fused shape that moves through the four phases —
+/// idle (invisible, hugs the notch), minimal (glow lip), compact (wings), expanded
+/// (rail + module body). Content-hugging: the hull takes only the space its current
+/// occupant needs.
 struct IslandRootView: View {
     let geometry: NotchGeometry
     // Observed directly (not via state) — nested ObservableObjects don't propagate,
-    // and the collapsed shape must grow its lip the moment the glow starts.
+    // and the minimal glow must appear the moment a focus session starts.
     @ObservedObject var pomodoro: PomodoroModel
     @EnvironmentObject var state: IslandState
 
-    /// Idle: exactly the hardware notch (invisible behind the bezel, never over
-    /// windows). Glowing: plus the lip so the progress bar has visible pixels.
-    private var collapsedSize: CGSize {
-        pomodoro.isActive ? geometry.glowRect.size : geometry.collapsedRect.size
+    private var metrics: IslandMetrics { geometry.metrics }
+
+    private var hullSize: CGSize {
+        metrics.hullSize(phase: state.phase, tab: state.tab,
+                         shelfCount: state.shelf.count,
+                         barItems: state.menuBar.visible.count + state.menuBar.hidden.count)
     }
-    private var expandedSize: CGSize { NotchGeometry.expandedSize }
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -27,61 +30,89 @@ struct IslandRootView: View {
     }
 
     private var island: some View {
-        let expanded = state.isExpanded
-        let size = expanded ? expandedSize : collapsedSize
+        let phase = state.phase
+        let size = hullSize
+        let hullSpring = Animation.spring(response: 0.38, dampingFraction: 0.82)
 
-        return ZStack(alignment: .top) {
-            IslandShape(bottomRadius: expanded ? 22 : 9)
-                .fill(.black)
-                .overlay(alignment: .bottom) {
-                    // Collapsed pomodoro glow: a progress line peeking under the notch.
-                    if !expanded && pomodoro.isActive {
-                        PomodoroGlowBar(model: pomodoro)
-                            .padding(.horizontal, 14)
-                            .padding(.bottom, 2)
-                    }
+        return IslandShape(bottomRadius: IslandMetrics.bottomRadius(for: phase),
+                           topFlare: phase == .expanded || phase == .compact ? 8 : 0)
+            .fill(.black)
+            .overlay(alignment: .bottom) {
+                // Minimal phase: the focus session's progress line in the glow lip.
+                if phase == .minimal && pomodoro.isActive {
+                    PomodoroGlowBar(model: pomodoro)
+                        .padding(.horizontal, 14)
+                        .padding(.bottom, 2)
                 }
-                .overlay {
-                    if expanded {
-                        ExpandedContent(geometry: geometry)
-                            .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
-                    } else if geometry.isSynthetic {
-                        // On notchless displays show a faint capsule hint so the POC is findable.
-                        Text("· · ·")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(.white.opacity(0.35))
-                    }
+            }
+            .overlay {
+                if phase == .expanded {
+                    ExpandedIsland(geometry: geometry)
+                        .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
+                } else if geometry.isSynthetic && phase == .idle {
+                    // On notchless displays show a faint capsule hint so the POC is findable.
+                    Text("· · ·")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.35))
                 }
-        }
-        .frame(width: size.width, height: size.height)
-        .animation(.spring(response: 0.38, dampingFraction: 0.82), value: expanded)
-        .onHover { inside in
-            if inside { state.expand() } else { state.scheduleCollapse() }
-        }
-        // Dragging a file onto the COLLAPSED notch springs it open onto the shelf.
-        .onDrop(of: [UTType.fileURL], delegate: NotchDropDelegate(state: state))
+            }
+            // Detach from whatever's behind only when floating over content.
+            .shadow(color: .black.opacity(phase == .expanded ? 0.35 : 0), radius: 18, y: 8)
+            .frame(width: size.width, height: size.height)
+            .contentShape(Rectangle())
+            .animation(hullSpring, value: size)
+            .animation(hullSpring, value: phase)
+            .onHover { state.hoverChanged(inside: $0) }
+            // Quick click on the collapsed notch expands right away (the hover dwell
+            // yields to pressed buttons, so clicks need their own path).
+            .simultaneousGesture(
+                TapGesture().onEnded { state.expand() },
+                including: state.phase == .expanded ? .subviews : .all
+            )
+            // Long-press the notch → Bar (the menu-bar mirror is a secondary surface,
+            // not a rail tab). Masked off while expanded so module buttons stay snappy.
+            .simultaneousGesture(
+                LongPressGesture(minimumDuration: 0.35).onEnded { _ in
+                    state.expand(showing: .bar)
+                },
+                including: state.phase == .expanded ? .subviews : .all
+            )
+            // Dragging a file onto the COLLAPSED notch springs it open onto the shelf.
+            .onDrop(of: [UTType.fileURL], delegate: NotchDropDelegate(state: state))
     }
 }
 
-/// Rounded only at the bottom — the top edge fuses with the physical bezel.
+/// Notch-fused hull: square top that meets the bezel, concave "shoulders" flaring
+/// outward at the top (the island grows OUT of the bezel, it doesn't hang below it),
+/// rounded bottom corners. Radius and flare animate with the hull spring.
 struct IslandShape: Shape {
     var bottomRadius: CGFloat
-    var animatableData: CGFloat {
-        get { bottomRadius }
-        set { bottomRadius = newValue }
+    var topFlare: CGFloat = 0
+
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(bottomRadius, topFlare) }
+        set { bottomRadius = newValue.first; topFlare = newValue.second }
     }
 
     func path(in rect: CGRect) -> Path {
-        let r = min(bottomRadius, rect.height / 2)
+        let f = min(topFlare, rect.width / 4)
+        let r = min(bottomRadius, (rect.height - f) / 2)
         var p = Path()
         p.move(to: CGPoint(x: rect.minX, y: rect.minY))
         p.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
-        p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - r))
-        p.addQuadCurve(to: CGPoint(x: rect.maxX - r, y: rect.maxY),
-                       control: CGPoint(x: rect.maxX, y: rect.maxY))
-        p.addLine(to: CGPoint(x: rect.minX + r, y: rect.maxY))
-        p.addQuadCurve(to: CGPoint(x: rect.minX, y: rect.maxY - r),
-                       control: CGPoint(x: rect.minX, y: rect.maxY))
+        // Right shoulder: scoop from the full-width top edge into the body side.
+        p.addQuadCurve(to: CGPoint(x: rect.maxX - f, y: rect.minY + f),
+                       control: CGPoint(x: rect.maxX - f, y: rect.minY))
+        p.addLine(to: CGPoint(x: rect.maxX - f, y: rect.maxY - r))
+        p.addQuadCurve(to: CGPoint(x: rect.maxX - f - r, y: rect.maxY),
+                       control: CGPoint(x: rect.maxX - f, y: rect.maxY))
+        p.addLine(to: CGPoint(x: rect.minX + f + r, y: rect.maxY))
+        p.addQuadCurve(to: CGPoint(x: rect.minX + f, y: rect.maxY - r),
+                       control: CGPoint(x: rect.minX + f, y: rect.maxY))
+        p.addLine(to: CGPoint(x: rect.minX + f, y: rect.minY + f))
+        // Left shoulder.
+        p.addQuadCurve(to: CGPoint(x: rect.minX, y: rect.minY),
+                       control: CGPoint(x: rect.minX + f, y: rect.minY))
         p.closeSubpath()
         return p
     }
@@ -102,14 +133,13 @@ struct PomodoroGlowBar: View {
     }
 }
 
-/// Accepts file drops; hovering a drag over the island expands it.
+/// Accepts file drops; hovering a drag over the island expands it onto the shelf.
 struct NotchDropDelegate: DropDelegate {
     let state: IslandState
 
     func dropEntered(info: DropInfo) {
         Task { @MainActor in
-            state.expand()
-            state.tab = .shelf
+            state.expand(showing: .shelf)
         }
     }
 

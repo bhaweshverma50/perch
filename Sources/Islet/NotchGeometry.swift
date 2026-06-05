@@ -43,6 +43,22 @@ struct NotchGeometry: Equatable {
     /// out of it — screenshots show those pixels, eyes don't.
     var contentDeadZoneWidth: CGFloat { isSynthetic ? 0 : notchWidth + 24 }
 
+    /// Window rect for any island hull: top-anchored, centered on the notch.
+    func panelRect(forHull size: CGSize) -> CGRect {
+        CGRect(x: screen.midX - size.width / 2,
+               y: screen.maxY - size.height,
+               width: size.width,
+               height: size.height)
+    }
+
+    /// The pre-grow rect: the panel jumps here ONCE when the island expands, so
+    /// module-to-module morphs never resize the window (see IslandMetrics.maxHull).
+    var maxPanelRect: CGRect { panelRect(forHull: IslandMetrics.maxHull) }
+
+    var metrics: IslandMetrics {
+        IslandMetrics(notch: CGSize(width: notchWidth, height: notchHeight))
+    }
+
     /// Expanded window rect: top-anchored, centered over the notch.
     var expandedRect: CGRect {
         let s = Self.expandedSize

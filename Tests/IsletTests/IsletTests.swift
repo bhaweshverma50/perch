@@ -47,6 +47,77 @@ final class NotchGeometryTests: XCTestCase {
     }
 }
 
+final class IslandMetricsTests: XCTestCase {
+    let m = IslandMetrics(notch: CGSize(width: 185, height: 32))
+
+    func testPhaseSizes() {
+        XCTAssertEqual(m.hullSize(phase: .idle, tab: .media), CGSize(width: 185, height: 32),
+                       "idle hull IS the notch")
+        let minimal = m.hullSize(phase: .minimal, tab: .media)
+        XCTAssertEqual(minimal.width, 185, "minimal grows down (glow lip), never sideways")
+        XCTAssertGreaterThan(minimal.height, 32)
+        let compact = m.hullSize(phase: .compact, tab: .media)
+        XCTAssertEqual(compact.width, 360)
+    }
+
+    func testExpandedHullsAreContentHugging() {
+        // No more fixed 580×230 — every module declares its own hull.
+        XCTAssertEqual(m.hullSize(phase: .expanded, tab: .media), CGSize(width: 360, height: 124))
+        XCTAssertEqual(m.hullSize(phase: .expanded, tab: .shelf, shelfCount: 0), CGSize(width: 360, height: 100))
+        XCTAssertEqual(m.hullSize(phase: .expanded, tab: .clipboard), CGSize(width: 388, height: 158))
+    }
+
+    func testShelfHullGrowsWithItemsAndClamps() {
+        let one = m.hullSize(phase: .expanded, tab: .shelf, shelfCount: 1)
+        let four = m.hullSize(phase: .expanded, tab: .shelf, shelfCount: 4)
+        XCTAssertGreaterThan(four.width, one.width)
+        let many = m.hullSize(phase: .expanded, tab: .shelf, shelfCount: 40)
+        XCTAssertLessThanOrEqual(many.width, IslandMetrics.maxHull.width)
+    }
+
+    func testEveryHullFitsInsideTheMaxHull() {
+        // The panel pre-grows ONCE to maxHull — every reachable hull must fit.
+        for tab in IslandTab.allCases {
+            for count in [0, 3, 50] {
+                let s = m.hullSize(phase: .expanded, tab: tab, shelfCount: count, barItems: count)
+                XCTAssertLessThanOrEqual(s.width, IslandMetrics.maxHull.width, "\(tab) w")
+                XCTAssertLessThanOrEqual(s.height, IslandMetrics.maxHull.height, "\(tab) h")
+            }
+        }
+    }
+
+    func testExpandedHullsAreWideEnoughForTheRail() {
+        // Rail needs: notch + 2 flanks of (outer pad 14 + two 28pt icons + 6 gap).
+        let railMinimum: CGFloat = 185 + 2 * (14 + 28 + 6 + 28)
+        for tab in IslandTab.railTabs {
+            XCTAssertGreaterThanOrEqual(m.hullSize(phase: .expanded, tab: tab).width, railMinimum)
+        }
+    }
+
+    func testBottomRadiusPerPhase() {
+        XCTAssertEqual(IslandMetrics.bottomRadius(for: .idle), 10)
+        XCTAssertEqual(IslandMetrics.bottomRadius(for: .minimal), 12)
+        XCTAssertEqual(IslandMetrics.bottomRadius(for: .compact), 16)
+        XCTAssertEqual(IslandMetrics.bottomRadius(for: .expanded), 20)
+    }
+
+    func testPanelRectIsTopAnchoredAndCentered() {
+        let geo = NotchGeometry(screen: CGRect(x: 0, y: 0, width: 1512, height: 982),
+                                notchWidth: 185, notchHeight: 32, isSynthetic: false)
+        let r = geo.panelRect(forHull: CGSize(width: 360, height: 124))
+        XCTAssertEqual(r.midX, 756, accuracy: 0.5)
+        XCTAssertEqual(r.maxY, 982, accuracy: 0.5)
+        XCTAssertEqual(r.size, CGSize(width: 360, height: 124))
+        // The pre-grow rect fits the biggest module.
+        XCTAssertEqual(geo.maxPanelRect.size, IslandMetrics.maxHull)
+    }
+
+    func testRailExcludesBar() {
+        XCTAssertFalse(IslandTab.railTabs.contains(.bar), "Bar is a long-press surface, not a rail tab")
+        XCTAssertEqual(IslandTab.railTabs.count, 4)
+    }
+}
+
 final class MenuBarItemClassifierTests: XCTestCase {
     // CG (top-left-origin) coords: built-in display row sits at y=0; a display whose
     // top is 98pt above the primary's top has its row at y=-98.

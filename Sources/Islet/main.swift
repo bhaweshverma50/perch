@@ -33,12 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func toggleIsland() {
-        if state.isExpanded {
-            state.isExpanded = false
-            state.onExpansionChange?(false)
-        } else {
-            state.expand()
-        }
+        state.toggleIsland()
     }
 }
 

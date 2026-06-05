@@ -4,6 +4,10 @@ import Combine
 enum IslandTab: String, CaseIterable, Identifiable {
     case shelf, media, pomodoro, clipboard, bar
     var id: String { rawValue }
+
+    /// Rail order (spec §3.4). Bar is a long-press secondary surface, not a tab —
+    /// it mirrors the menu bar; it's a utility overlay, not a destination.
+    static let railTabs: [IslandTab] = [.media, .shelf, .clipboard, .pomodoro]
     var icon: String {
         switch self {
         case .shelf: return "tray.full"
@@ -24,13 +28,15 @@ enum IslandTab: String, CaseIterable, Identifiable {
     }
 }
 
-/// Central observable state for the island: expansion, active tab, and the models
-/// that must outlive any one SwiftUI view (shelf items, clipboard history, pomodoro).
+/// Central observable state for the island: phase, active tab, and the models that
+/// must outlive any one SwiftUI view (shelf items, clipboard history, pomodoro).
 @MainActor
 final class IslandState: ObservableObject {
-    @Published var isExpanded = false
-    @Published var tab: IslandTab = .shelf
+    @Published private(set) var phase: IslandPhase = .idle
+    @Published var tab: IslandTab = .media
     @Published var shelf: [URL] = []
+
+    var isExpanded: Bool { phase == .expanded }
 
     let pomodoro = PomodoroModel()
     let clipboard = ClipboardHistory()
@@ -38,32 +44,79 @@ final class IslandState: ObservableObject {
     let media = MediaBridge()
     let menuBar = MenuBarItemsModel()
 
+    /// Wired by the window controller: is the pointer REALLY inside the island hull?
+    /// Resizing the panel rebuilds tracking areas, which fires a spurious mouseExited
+    /// even when the cursor never moved — pending collapses re-check reality first.
+    var isPointerInside: (() -> Bool)?
+
+    /// Wired by the window controller: pre-grows/shrinks the panel around animations.
+    var onPhaseChange: ((IslandPhase) -> Void)?
+
+    private var collapseWork: DispatchWorkItem?
+    private var dwellWork: DispatchWorkItem?
+    private var bag = Set<AnyCancellable>()
+
     init() {
         // Forwarded clicks must not land on our own floating panel.
-        menuBar.collapseIsland = { [weak self] in
-            guard let self, self.isExpanded else { return }
-            self.cancelCollapse()
-            self.isExpanded = false
-            self.onExpansionChange?(false)
+        menuBar.collapseIsland = { [weak self] in self?.collapseNow() }
+        // A running focus session is a background activity → minimal phase.
+        pomodoro.objectWillChange
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                DispatchQueue.main.async { self?.syncRestingPhase() }
+            }
+            .store(in: &bag)
+    }
+
+    /// What the island shows when nobody is interacting.
+    private var restingPhase: IslandPhase { pomodoro.isActive ? .minimal : .idle }
+
+    private func setPhase(_ p: IslandPhase) {
+        guard phase != p else { return }
+        phase = p
+        onPhaseChange?(p)
+    }
+
+    /// Re-derive idle/minimal when a background activity starts or stops.
+    private func syncRestingPhase() {
+        guard phase == .idle || phase == .minimal else { return }
+        setPhase(restingPhase)
+    }
+
+    /// Hover intent: 60ms dwell before expanding (a pointer passing through the menu
+    /// bar shouldn't pop the island), 250ms grace on the way out.
+    func hoverChanged(inside: Bool) {
+        if inside {
+            cancelCollapse()
+            guard phase != .expanded, dwellWork == nil else { return }
+            let work = DispatchWorkItem { [weak self] in
+                self?.dwellWork = nil
+                // A held button means a press/drag is in progress — the long-press
+                // (→ Bar) or the drop delegate owns this interaction, not hover.
+                guard NSEvent.pressedMouseButtons == 0 else { return }
+                self?.expand()
+            }
+            dwellWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.06, execute: work)
+        } else {
+            dwellWork?.cancel()
+            dwellWork = nil
+            scheduleCollapse()
         }
     }
 
-    /// Collapse with a grace period so brief mouse exits (e.g. crossing to a tab) don't
-    /// slam the island shut. Re-entering cancels the pending collapse.
-    private var collapseWork: DispatchWorkItem?
+    func expand(showing newTab: IslandTab? = nil) {
+        cancelCollapse()
+        if let newTab { tab = newTab }
+        setPhase(.expanded)
+    }
 
-    /// Wired by the window controller: is the pointer REALLY inside the panel? Resizing
-    /// the panel rebuilds tracking areas, which fires a spurious mouseExited even when
-    /// the cursor never moved — so the pending collapse re-checks reality before firing.
-    var isPointerInside: (() -> Bool)?
-
-    func scheduleCollapse(after delay: TimeInterval = 0.45) {
+    func scheduleCollapse(after delay: TimeInterval = 0.25) {
         collapseWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             if self.isPointerInside?() == true { return }   // spurious exit — stay open
-            self.isExpanded = false
-            self.onExpansionChange?(false)
+            self.setPhase(self.restingPhase)
         }
         collapseWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
@@ -74,15 +127,17 @@ final class IslandState: ObservableObject {
         collapseWork = nil
     }
 
-    func expand() {
+    /// Immediate collapse — e.g. before forwarding a synthetic menu-bar click.
+    func collapseNow() {
         cancelCollapse()
-        guard !isExpanded else { return }
-        isExpanded = true
-        onExpansionChange?(true)
+        dwellWork?.cancel()
+        dwellWork = nil
+        setPhase(restingPhase)
     }
 
-    /// Wired by the window controller: resizes the panel before/after animation.
-    var onExpansionChange: ((Bool) -> Void)?
+    func toggleIsland() {
+        isExpanded ? collapseNow() : expand()
+    }
 
     func addToShelf(_ urls: [URL]) {
         for url in urls where !shelf.contains(url) {
