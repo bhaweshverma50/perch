@@ -88,7 +88,8 @@ struct MediaView: View {
     @ObservedObject var media: MediaBridge
 
     var body: some View {
-        HStack(spacing: 16) {
+        HStack(spacing: 14) {
+            ArtworkThumb(image: media.artwork, size: 72, corner: 8)
             VStack(alignment: .leading, spacing: 3) {
                 Text(media.trackTitle)
                     .font(.system(size: 13, weight: .semibold))

@@ -83,10 +83,31 @@ final class IslandState: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &bag)
+        // Music starting/stopping moves the island between idle/minimal and the
+        // compact now-playing wings.
+        media.objectWillChange
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                DispatchQueue.main.async {
+                    self?.syncRestingPhase()
+                    self?.objectWillChange.send()
+                }
+            }
+            .store(in: &bag)
+        media.startAmbientPolling()
     }
 
-    /// What the island shows when nobody is interacting.
-    private var restingPhase: IslandPhase { pomodoro.isActive ? .minimal : .idle }
+    /// What the island shows when nobody is interacting — pure so the priority
+    /// (now-playing wings > focus glow > invisible) is unit-tested.
+    nonisolated static func resting(mediaPlaying: Bool, focusActive: Bool) -> IslandPhase {
+        if mediaPlaying { return .compact }
+        if focusActive { return .minimal }
+        return .idle
+    }
+
+    private var restingPhase: IslandPhase {
+        Self.resting(mediaPlaying: media.isPlaying, focusActive: pomodoro.isActive)
+    }
 
     private func setPhase(_ p: IslandPhase) {
         guard phase != p else { return }
@@ -94,9 +115,10 @@ final class IslandState: ObservableObject {
         onPhaseChange?(p)
     }
 
-    /// Re-derive idle/minimal when a background activity starts or stops.
+    /// Re-derive the resting presentation when a background activity starts or
+    /// stops. Never interrupts an expanded (interacting) island.
     private func syncRestingPhase() {
-        guard phase == .idle || phase == .minimal else { return }
+        guard phase != .expanded else { return }
         setPhase(restingPhase)
     }
 

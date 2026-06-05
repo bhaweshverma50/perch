@@ -2,16 +2,21 @@ import AppKit
 import Combine
 
 /// Controls Music/Spotify via AppleScript (the only public route to other apps' media).
-/// First use prompts for Automation permission per app. Polls now-playing only while
-/// the media tab is visible — AppleScript round-trips aren't free.
+/// First use prompts for Automation permission per app. Two polling gears: a slow
+/// ambient tick that drives the compact now-playing wings whenever a player app is
+/// running (the running-app check is free; the AppleScript round-trip only happens
+/// when one is), and a faster gear while the Media tab is open.
 @MainActor
 final class MediaBridge: ObservableObject {
     @Published private(set) var trackTitle: String = "—"
     @Published private(set) var trackArtist: String = ""
     @Published private(set) var isPlaying = false
     @Published private(set) var sourceName: String?
+    @Published private(set) var artwork: NSImage?
 
     private var timer: AnyCancellable?
+    /// "title|artist" of the artwork currently loaded — refetch only on track change.
+    private var artworkKey: String?
 
     private enum Player: String {
         case spotify = "Spotify"
@@ -32,7 +37,13 @@ final class MediaBridge: ObservableObject {
             .sink { [weak self] _ in self?.refresh() }
     }
 
-    func stopPolling() { timer = nil }
+    /// Leaving the Media tab drops back to the ambient gear (never fully stops —
+    /// the collapsed wings need to know when music starts).
+    func stopPolling() { startAmbientPolling() }
+
+    func startAmbientPolling() {
+        startPolling(interval: 3.0)
+    }
 
     func playPause() { run("playpause"); refresh() }
     func nextTrack() { run("next track"); refresh() }
@@ -44,6 +55,8 @@ final class MediaBridge: ObservableObject {
             trackTitle = "Nothing playing"
             trackArtist = "Open Music or Spotify"
             isPlaying = false
+            artwork = nil
+            artworkKey = nil
             return
         }
         sourceName = player.rawValue
@@ -70,6 +83,36 @@ final class MediaBridge: ObservableObject {
             isPlaying = parts[0] == "1"
             trackTitle = parts[1].isEmpty ? "—" : parts[1]
             trackArtist = parts[2]
+            fetchArtworkIfTrackChanged(player: player)
+        }
+    }
+
+    // MARK: Artwork
+
+    private func fetchArtworkIfTrackChanged(player: Player) {
+        let key = "\(trackTitle)|\(trackArtist)"
+        guard key != artworkKey, trackTitle != "—" else { return }
+        artworkKey = key
+
+        switch player {
+        case .spotify:
+            // Spotify exposes a CDN URL — fetch it off the main actor.
+            guard let urlString = runScript("tell application \"Spotify\" to get artwork url of current track"),
+                  let url = URL(string: urlString) else { artwork = nil; return }
+            Task { [weak self] in
+                guard let data = try? await URLSession.shared.data(from: url).0 else { return }
+                await MainActor.run {
+                    // A slow fetch must not clobber a newer track's art.
+                    guard self?.artworkKey == key else { return }
+                    self?.artwork = NSImage(data: data)
+                }
+            }
+        case .music:
+            // Music returns raw picture bytes in the result descriptor.
+            guard let data = runScriptData("""
+                tell application "Music" to get data of artwork 1 of current track
+                """) else { artwork = nil; return }
+            artwork = NSImage(data: data)
         }
     }
 
@@ -84,5 +127,13 @@ final class MediaBridge: ObservableObject {
         let result = NSAppleScript(source: source)?.executeAndReturnError(&error)
         if error != nil { return nil }   // most commonly: automation permission not granted yet
         return result?.stringValue
+    }
+
+    /// Like `runScript` but returns the raw descriptor bytes (Music's artwork data).
+    private func runScriptData(_ source: String) -> Data? {
+        var error: NSDictionary?
+        let result = NSAppleScript(source: source)?.executeAndReturnError(&error)
+        if error != nil { return nil }
+        return result?.data
     }
 }

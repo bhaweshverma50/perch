@@ -128,6 +128,13 @@ final class IslandMetricsTests: XCTestCase {
         XCTAssertEqual(geo.maxPanelRect.size, IslandMetrics.maxHull)
     }
 
+    func testRestingPhasePriority() {
+        XCTAssertEqual(IslandState.resting(mediaPlaying: true, focusActive: true), .compact,
+                       "now-playing wings outrank the focus glow (which yields to a dot)")
+        XCTAssertEqual(IslandState.resting(mediaPlaying: false, focusActive: true), .minimal)
+        XCTAssertEqual(IslandState.resting(mediaPlaying: false, focusActive: false), .idle)
+    }
+
     func testRailExcludesBar() {
         XCTAssertFalse(IslandTab.railTabs.contains(.bar), "Bar is a right-click surface, not a rail tab")
         XCTAssertEqual(IslandTab.railTabs.count, 6)

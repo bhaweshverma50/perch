@@ -49,6 +49,10 @@ struct IslandRootView: View {
                 if phase == .expanded {
                     ExpandedIsland(geometry: geometry)
                         .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
+                } else if phase == .compact {
+                    CompactNowPlaying(media: state.media, pomodoro: pomodoro,
+                                      notchWidth: geometry.notchWidth)
+                        .transition(.opacity)
                 } else if geometry.isSynthetic && phase == .idle {
                     // On notchless displays show a faint capsule hint so the POC is findable.
                     Text("· · ·")
