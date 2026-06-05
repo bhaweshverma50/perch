@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import SwiftUI
 
 enum IslandTab: String, CaseIterable, Identifiable {
     case shelf, media, clipboard, today, shortcuts, cam, bar
@@ -191,6 +192,19 @@ final class IslandState: ObservableObject {
 
     func toggleIsland() {
         isExpanded ? collapseNow() : expand()
+    }
+
+    /// Swipe navigation: step through the rail (wrapping). A non-rail surface
+    /// (Bar) re-enters the rail at its first tab.
+    func cycleTab(by step: Int) {
+        guard isExpanded else { return }
+        let tabs = IslandTab.railTabs
+        guard let idx = tabs.firstIndex(of: tab) else {
+            withAnimation(.easeOut(duration: 0.18)) { tab = tabs[0] }
+            return
+        }
+        let next = (idx + step + tabs.count) % tabs.count
+        withAnimation(.easeOut(duration: 0.18)) { tab = tabs[next] }
     }
 
     func addToShelf(_ urls: [URL]) {

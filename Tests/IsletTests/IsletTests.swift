@@ -143,6 +143,31 @@ final class IslandMetricsTests: XCTestCase {
     }
 }
 
+final class SwipeAccumulatorTests: XCTestCase {
+    func testCrossesThresholdAndResets() {
+        var acc = SwipeAccumulator(threshold: 40)
+        XCTAssertEqual(acc.add(25), 0)
+        XCTAssertEqual(acc.add(20), 1, "45 total crosses +40")
+        XCTAssertEqual(acc.accumulated, 0, "step consumes the accumulation")
+        XCTAssertEqual(acc.add(-39), 0)
+        XCTAssertEqual(acc.add(-2), -1)
+    }
+
+    func testOpposingDeltasCancel() {
+        var acc = SwipeAccumulator(threshold: 40)
+        XCTAssertEqual(acc.add(30), 0)
+        XCTAssertEqual(acc.add(-30), 0)
+        XCTAssertEqual(acc.add(35), 0, "back to +35, still under threshold")
+    }
+
+    func testResetDropsLeftovers() {
+        var acc = SwipeAccumulator(threshold: 40)
+        _ = acc.add(35)
+        acc.reset()
+        XCTAssertEqual(acc.add(10), 0, "old gesture's 35 must not leak into the new one")
+    }
+}
+
 final class MediaParseTests: XCTestCase {
     func testSpotifyPayloadConvertsMilliseconds() {
         let np = MediaBridge.parseNowPlaying("1|Game Time|Future|42.5|302000", durationIsMilliseconds: true)

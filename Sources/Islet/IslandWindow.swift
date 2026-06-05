@@ -108,9 +108,49 @@ final class IslandWindowController {
             self.state.expand(showing: .bar)
             return nil
         }
+
+        // Trackpad swipes: scroll-down on the collapsed notch opens the island;
+        // on the RAIL ROW of the open island, horizontal swipes cycle modules and
+        // scroll-up collapses. Body-area scrolls pass through untouched so the
+        // modules' own ScrollViews (Shelf, Clips, Bar, Do) keep working.
+        scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel]) { [weak self] event in
+            guard let self, event.window === self.panel else { return event }
+            return self.handleScroll(event) ? nil : event
+        }
     }
 
     private var rightClickMonitor: Any?
+    private var scrollMonitor: Any?
+    private var swipeX = SwipeAccumulator(threshold: 50)
+    private var swipeY = SwipeAccumulator(threshold: 60)
+
+    /// Returns true when the event was consumed as a swipe gesture.
+    private func handleScroll(_ event: NSEvent) -> Bool {
+        if event.phase == .began { swipeX.reset(); swipeY.reset() }
+        let dx = event.scrollingDeltaX
+        let dy = event.scrollingDeltaY
+
+        if state.phase == .expanded {
+            // Only the rail row (top 32pt) is swipe territory while open.
+            let fromTop = panel.frame.height - event.locationInWindow.y
+            guard fromTop <= IslandMetrics.railHeight + 4 else { return false }
+            if abs(dx) >= abs(dy) {
+                let step = swipeX.add(dx)
+                // Natural scrolling: fingers moving left produce positive deltaX.
+                if step != 0 { state.cycleTab(by: step > 0 ? -1 : 1) }
+            } else if swipeY.add(dy) < 0 {
+                // Fingers up → negative deltaY → close.
+                state.collapseNow()
+            }
+            return true
+        } else {
+            // Collapsed/compact: fingers down (positive deltaY) → open.
+            if abs(dy) > abs(dx), swipeY.add(dy) > 0 {
+                state.expand()
+            }
+            return true
+        }
+    }
 
     /// Island hull in global (bottom-left) coordinates, derived from the live
     /// (flipped, panel-local) hit rect.
