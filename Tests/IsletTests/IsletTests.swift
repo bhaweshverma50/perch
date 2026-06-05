@@ -61,10 +61,14 @@ final class IslandMetricsTests: XCTestCase {
     }
 
     func testExpandedHullsAreContentHugging() {
-        // No more fixed 580×230 — every module declares its own hull.
-        XCTAssertEqual(m.hullSize(phase: .expanded, tab: .media), CGSize(width: 364, height: 124))
-        XCTAssertEqual(m.hullSize(phase: .expanded, tab: .shelf, shelfCount: 0), CGSize(width: 364, height: 100))
-        XCTAssertEqual(m.hullSize(phase: .expanded, tab: .clipboard), CGSize(width: 388, height: 158))
+        // No more fixed 580×230 — every module declares its own hull (heights vary;
+        // widths share the rail floor unless content pushes wider).
+        XCTAssertEqual(m.hullSize(phase: .expanded, tab: .media), CGSize(width: 430, height: 124))
+        XCTAssertEqual(m.hullSize(phase: .expanded, tab: .shelf, shelfCount: 0), CGSize(width: 430, height: 100))
+        XCTAssertEqual(m.hullSize(phase: .expanded, tab: .clipboard), CGSize(width: 430, height: 158))
+        XCTAssertEqual(m.hullSize(phase: .expanded, tab: .cam).height, 236)
+        XCTAssertLessThan(m.hullSize(phase: .expanded, tab: .shortcuts).height,
+                          m.hullSize(phase: .expanded, tab: .today).height)
     }
 
     func testShelfHullGrowsWithItemsAndClamps() {
@@ -88,14 +92,19 @@ final class IslandMetricsTests: XCTestCase {
 
     func testExpandedHullsAreWideEnoughForTheRail() {
         // Model the REAL RailRow layout: the central dead zone is notch + 24pt
-        // breathing room (contentDeadZoneWidth), plus outer padding and a two-icon
-        // cluster (28 + 6 + 28) on each flank. The first version of this test
-        // understated the dead zone by 24pt and waved through overflowing hulls.
+        // breathing room (contentDeadZoneWidth), plus outer padding and a
+        // three-icon cluster (3×28 + 2×6 gaps) on each flank. The first version of
+        // this test understated the dead zone by 24pt and waved through
+        // overflowing hulls — derive from the layout's own constants, never inline
+        // arithmetic.
         let geo = NotchGeometry(screen: CGRect(x: 0, y: 0, width: 1512, height: 982),
                                 notchWidth: 185, notchHeight: 32, isSynthetic: false)
-        let flank: CGFloat = 28 + 6 + 28
+        let iconsPerFlank = CGFloat((IslandTab.railTabs.count + 1) / 2)
+        let flank = iconsPerFlank * 28 + (iconsPerFlank - 1) * 6
         let railMinimum = geo.contentDeadZoneWidth + 2 * IslandMetrics.outerPadH + 2 * flank
-        for tab in IslandTab.railTabs {
+        XCTAssertLessThanOrEqual(railMinimum, IslandMetrics.railFloor,
+                                 "railFloor must cover the rail's true minimum")
+        for tab in IslandTab.allCases {
             XCTAssertGreaterThanOrEqual(m.hullSize(phase: .expanded, tab: tab).width, railMinimum,
                                         "\(tab) hull can't fit the rail without invading the dead zone")
         }
@@ -120,8 +129,8 @@ final class IslandMetricsTests: XCTestCase {
     }
 
     func testRailExcludesBar() {
-        XCTAssertFalse(IslandTab.railTabs.contains(.bar), "Bar is a long-press surface, not a rail tab")
-        XCTAssertEqual(IslandTab.railTabs.count, 4)
+        XCTAssertFalse(IslandTab.railTabs.contains(.bar), "Bar is a right-click surface, not a rail tab")
+        XCTAssertEqual(IslandTab.railTabs.count, 6)
     }
 }
 

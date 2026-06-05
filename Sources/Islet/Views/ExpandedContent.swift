@@ -35,8 +35,10 @@ struct ExpandedIsland: View {
         switch state.tab {
         case .shelf: ShelfView()
         case .media: MediaView(media: state.media)
-        case .pomodoro: PomodoroView(model: state.pomodoro)
         case .clipboard: ClipboardView(history: state.clipboard)
+        case .today: TodayView(model: state.today, pomodoro: state.pomodoro)
+        case .shortcuts: DoView(model: state.shortcuts)
+        case .cam: CamView()
         case .bar: BarView(model: state.menuBar, geometry: geometry)
         }
     }

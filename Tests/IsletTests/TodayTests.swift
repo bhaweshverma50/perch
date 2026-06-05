@@ -1,0 +1,103 @@
+import XCTest
+@testable import Islet
+
+final class TodayRowsTests: XCTestCase {
+    // A fixed clock so every expectation is deterministic — no Date() in assertions.
+    let now = Date(timeIntervalSince1970: 1_000_000)   // arbitrary fixed instant
+
+    private func ev(_ id: String, startOffset: TimeInterval, durationMin: TimeInterval = 30,
+                    allDay: Bool = false) -> TodayEvent {
+        let start = now.addingTimeInterval(startOffset)
+        return TodayEvent(id: id, title: id, start: start,
+                          end: start.addingTimeInterval(durationMin * 60), isAllDay: allDay)
+    }
+
+    func testDropsEventsThatAlreadyEnded() {
+        let past = ev("past", startOffset: -3600, durationMin: 30)   // ended 30m ago
+        let soon = ev("soon", startOffset: 600)                      // in 10m
+        let rows = TodayModel.rows(for: [past, soon], now: now)
+        XCTAssertEqual(rows.map(\.id), ["soon"], "ended events are gone")
+    }
+
+    func testKeepsInProgressEvents() {
+        // Started 10m ago, still running for 20m more → must survive the ended filter.
+        let live = ev("live", startOffset: -600, durationMin: 30)
+        let rows = TodayModel.rows(for: [live], now: now)
+        XCTAssertEqual(rows.map(\.id), ["live"])
+    }
+
+    func testAllDaySortsFirstThenByStart() {
+        let later = ev("later", startOffset: 7200)        // in 2h
+        let sooner = ev("sooner", startOffset: 600)       // in 10m
+        let allDay = ev("allDay", startOffset: 99_999, allDay: true)
+        let rows = TodayModel.rows(for: [later, sooner, allDay], now: now)
+        XCTAssertEqual(rows.map(\.id), ["allDay", "sooner", "later"],
+                       "all-day floats up; timed events ordered by start")
+    }
+
+    func testCapsAtLimit() {
+        let many = (0..<10).map { ev("e\($0)", startOffset: TimeInterval($0 + 1) * 60) }
+        XCTAssertEqual(TodayModel.rows(for: many, now: now).count, 4, "default limit is 4")
+        XCTAssertEqual(TodayModel.rows(for: many, now: now, limit: 2).count, 2)
+    }
+
+    func testStableOrderForEqualStarts() {
+        let a = ev("a", startOffset: 600)
+        let b = ev("b", startOffset: 600)
+        // Same start → tiebreak on id, regardless of input order.
+        XCTAssertEqual(TodayModel.rows(for: [b, a], now: now).map(\.id), ["a", "b"])
+    }
+}
+
+final class TodayCountdownTests: XCTestCase {
+    let now = Date(timeIntervalSince1970: 2_000_000)
+
+    private func ev(startOffset: TimeInterval, durationMin: TimeInterval = 30,
+                    allDay: Bool = false) -> TodayEvent {
+        let start = now.addingTimeInterval(startOffset)
+        return TodayEvent(id: "x", title: "x", start: start,
+                          end: start.addingTimeInterval(durationMin * 60), isAllDay: allDay)
+    }
+
+    func testAllDay() {
+        XCTAssertEqual(TodayModel.countdown(for: ev(startOffset: 5000, allDay: true), from: now),
+                       "all-day")
+    }
+
+    func testNotStartedMinutes() {
+        // 25 minutes out → "in 25m"
+        XCTAssertEqual(TodayModel.countdown(for: ev(startOffset: 25 * 60), from: now), "in 25m")
+    }
+
+    func testNotStartedHoursRoundDown() {
+        // 2h exactly and 2h59m both report whole hours.
+        XCTAssertEqual(TodayModel.countdown(for: ev(startOffset: 2 * 3600), from: now), "in 2h")
+        XCTAssertEqual(TodayModel.countdown(for: ev(startOffset: 2 * 3600 + 59 * 60), from: now),
+                       "in 2h")
+    }
+
+    func testSixtyMinutesIsOneHour() {
+        XCTAssertEqual(TodayModel.countdown(for: ev(startOffset: 60 * 60), from: now), "in 1h")
+    }
+
+    func testLessThanAMinuteIsNow() {
+        XCTAssertEqual(TodayModel.countdown(for: ev(startOffset: 30), from: now), "now",
+                       "never the awkward literal \"in now\"")
+    }
+
+    func testExactlyOneMinute() {
+        XCTAssertEqual(TodayModel.countdown(for: ev(startOffset: 60), from: now), "in 1m")
+    }
+
+    func testInProgressShowsMinutesLeft() {
+        // Started 5m ago, 40m total → 35m left, rounded up.
+        let e = ev(startOffset: -5 * 60, durationMin: 40)
+        XCTAssertEqual(TodayModel.countdown(for: e, from: now), "now · 35m left")
+    }
+
+    func testInProgressRoundsUpPartialMinute() {
+        // Started 39m30s into a 40m event → 30s left → "1m left" (never "0m left").
+        let e = ev(startOffset: -(39 * 60 + 30), durationMin: 40)
+        XCTAssertEqual(TodayModel.countdown(for: e, from: now), "now · 1m left")
+    }
+}

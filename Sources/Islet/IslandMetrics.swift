@@ -59,31 +59,38 @@ struct IslandMetrics {
         }
     }
 
+    /// Narrowest hull that fits the rail: dead zone (notch + 24) + 2×outer pad +
+    /// a three-icon flank (3×28 + 2×6 gaps) each side = 429 on the hardware notch.
+    static let railFloor: CGFloat = 430
+
     /// Content-hugging expanded hulls (rail 32 + gap 4 + body + bottom 12 included).
+    /// Every module is floored to `railFloor` — the rail renders on all of them.
     private func expandedHull(for tab: IslandTab, shelfCount: Int, barItems: Int) -> CGSize {
         let clamped: (CGSize) -> CGSize = { s in
-            CGSize(width: min(s.width, Self.maxHull.width),
+            CGSize(width: min(max(s.width, Self.railFloor), Self.maxHull.width),
                    height: min(s.height, Self.maxHull.height))
         }
-        // Narrowest rail-bearing hull: dead zone (notch+24) + 2×outer pad + a
-        // two-icon flank each side = 361 on the hardware notch — hence 364 floors.
         switch tab {
         case .media:
-            return CGSize(width: 364, height: 124)
+            return clamped(CGSize(width: 430, height: 124))
         case .shelf:
-            guard shelfCount > 0 else { return CGSize(width: 364, height: 100) }
-            // 76pt per tile cell + room for the drag hint; clamps to the max hull.
+            guard shelfCount > 0 else { return clamped(CGSize(width: 430, height: 100)) }
+            // 76pt per tile cell + room for the AirDrop pad; clamps to the max hull.
             let bodyW = 88 + CGFloat(shelfCount) * 76
-            return clamped(CGSize(width: max(364, bodyW + 2 * Self.outerPadH), height: 132))
+            return clamped(CGSize(width: bodyW + 2 * Self.outerPadH + 62, height: 132))
         case .clipboard:
-            return CGSize(width: 388, height: 158)
-        case .pomodoro:
-            return CGSize(width: 364, height: 120)
+            return clamped(CGSize(width: 430, height: 158))
+        case .today:
+            return clamped(CGSize(width: 430, height: 164))
+        case .shortcuts:
+            return clamped(CGSize(width: 430, height: 132))
+        case .cam:
+            return clamped(CGSize(width: 430, height: 236))
         case .bar:
             // Two labelled chip rows + footer; width hugs the bigger row.
             let perRow = max(1, (barItems + 1) / 2)
             let bodyW = CGFloat(perRow) * 36 + 120
-            return clamped(CGSize(width: max(420, bodyW), height: 178))
+            return clamped(CGSize(width: bodyW, height: 178))
         }
     }
 }

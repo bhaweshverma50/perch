@@ -2,18 +2,21 @@ import AppKit
 import Combine
 
 enum IslandTab: String, CaseIterable, Identifiable {
-    case shelf, media, pomodoro, clipboard, bar
+    case shelf, media, clipboard, today, shortcuts, cam, bar
     var id: String { rawValue }
 
-    /// Rail order (spec §3.4). Bar is a long-press secondary surface, not a tab —
-    /// it mirrors the menu bar; it's a utility overlay, not a destination.
-    static let railTabs: [IslandTab] = [.media, .shelf, .clipboard, .pomodoro]
+    /// Rail order (spec §3.4). Bar is a right-click/long-press secondary surface,
+    /// not a tab — it mirrors the menu bar; it's a utility overlay, not a
+    /// destination. Focus (pomodoro) lives inside Today as a session row.
+    static let railTabs: [IslandTab] = [.media, .shelf, .clipboard, .today, .shortcuts, .cam]
     var icon: String {
         switch self {
         case .shelf: return "tray.full"
         case .media: return "play.circle"
-        case .pomodoro: return "timer"
         case .clipboard: return "doc.on.clipboard"
+        case .today: return "calendar"
+        case .shortcuts: return "bolt.circle"
+        case .cam: return "web.camera"
         case .bar: return "menubar.rectangle"
         }
     }
@@ -21,8 +24,10 @@ enum IslandTab: String, CaseIterable, Identifiable {
         switch self {
         case .shelf: return "Shelf"
         case .media: return "Media"
-        case .pomodoro: return "Focus"
         case .clipboard: return "Clips"
+        case .today: return "Today"
+        case .shortcuts: return "Do"
+        case .cam: return "Cam"
         case .bar: return "Bar"
         }
     }
@@ -42,6 +47,8 @@ final class IslandState: ObservableObject {
     let clipboard = ClipboardHistory()
     let media = MediaBridge()
     let menuBar = MenuBarItemsModel()
+    let today = TodayModel()
+    let shortcuts = ShortcutsModel()
 
     /// Wired by the window controller: is the pointer REALLY inside the island hull?
     /// Resizing the panel rebuilds tracking areas, which fires a spurious mouseExited

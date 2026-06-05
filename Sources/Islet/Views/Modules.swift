@@ -18,15 +18,35 @@ struct ShelfView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 12) {
-                    ForEach(state.shelf, id: \.self) { url in
-                        ShelfItem(url: url) {
-                            state.shelf.removeAll { $0 == url }
+            HStack(spacing: 10) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 12) {
+                        ForEach(state.shelf, id: \.self) { url in
+                            ShelfItem(url: url) {
+                                state.shelf.removeAll { $0 == url }
+                            }
                         }
                     }
+                    .padding(.horizontal, 2)
                 }
-                .padding(.horizontal, 2)
+                // Pinned right: beam the whole shelf over AirDrop in one go.
+                Button {
+                    state.cancelCollapse()
+                    NSSharingService(named: .sendViaAirDrop)?.perform(withItems: state.shelf)
+                } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: "square.and.arrow.up")
+                            .font(.system(size: 14, weight: .semibold))
+                        Text("AirDrop")
+                            .font(.system(size: 8, weight: .semibold))
+                    }
+                    .frame(width: 52, height: 52)
+                    .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 9))
+                    .contentShape(RoundedRectangle(cornerRadius: 9))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.white.opacity(0.8))
+                .help("Send everything on the shelf via AirDrop")
             }
         }
     }
@@ -52,6 +72,9 @@ struct ShelfItem: View {
         .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 9))
         .onDrag { NSItemProvider(contentsOf: url) ?? NSItemProvider() }
         .contextMenu {
+            Button("Send via AirDrop") {
+                NSSharingService(named: .sendViaAirDrop)?.perform(withItems: [url])
+            }
             Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
             Button("Remove from Shelf", role: .destructive, action: remove)
         }
@@ -105,51 +128,6 @@ struct TransportButton: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(.white.opacity(0.9))
-    }
-}
-
-// MARK: - Pomodoro
-
-struct PomodoroView: View {
-    @ObservedObject var model: PomodoroModel
-
-    var body: some View {
-        let m = model
-        return HStack(spacing: 18) {
-            ZStack {
-                Circle().stroke(.white.opacity(0.12), lineWidth: 4)
-                Circle()
-                    .trim(from: 0, to: m.progress)
-                    .stroke(Color.orange, style: StrokeStyle(lineWidth: 4, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                Text(m.clockText)
-                    .font(.system(size: 13, weight: .bold, design: .rounded))
-                    .monospacedDigit()
-            }
-            .frame(width: 62, height: 62)
-
-            VStack(alignment: .leading, spacing: 8) {
-                Text(m.isRunning ? "Focusing" : (m.isActive ? "Paused" : "Ready to focus"))
-                    .font(.system(size: 12, weight: .semibold))
-                HStack(spacing: 8) {
-                    Button(m.isRunning ? "Pause" : "Start") {
-                        m.isRunning ? m.pause() : m.start()
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.orange)
-                    .controlSize(.small)
-                    Button("Reset") { m.reset() }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                }
-                Text("Collapsed notch shows your progress")
-                    .font(.system(size: 9))
-                    .foregroundStyle(.white.opacity(0.4))
-            }
-            Spacer()
-        }
-        .foregroundStyle(.white)
-        .padding(.horizontal, 4)
     }
 }
 
