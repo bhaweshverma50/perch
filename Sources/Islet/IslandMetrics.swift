@@ -81,7 +81,8 @@ struct IslandMetrics {
         case .clipboard:
             return clamped(CGSize(width: 430, height: 158))
         case .today:
-            return clamped(CGSize(width: 430, height: 164))
+            // Focus row + divider + up to 4 event rows — 164 clipped the 4th row.
+            return clamped(CGSize(width: 430, height: 184))
         case .shortcuts:
             return clamped(CGSize(width: 430, height: 132))
         case .cam:

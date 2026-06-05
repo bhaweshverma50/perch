@@ -142,8 +142,12 @@ final class IslandWindowController {
         }
         lastScrollAt = event.timestamp
 
-        let dx = event.scrollingDeltaX
-        let dy = event.scrollingDeltaY
+        // Normalize to "finger direction": our sign conventions assume natural
+        // scrolling (deltas inverted from device motion). Users who turned it off
+        // would otherwise get every swipe backwards.
+        let sign: CGFloat = event.isDirectionInvertedFromDevice ? 1 : -1
+        let dx = event.scrollingDeltaX * sign
+        let dy = event.scrollingDeltaY * sign
         let isMomentum = !event.momentumPhase.isEmpty
 
         guard state.phase == .expanded else {
@@ -159,8 +163,11 @@ final class IslandWindowController {
         let fromTop = panel.frame.height - event.locationInWindow.y
         let onRail = fromTop <= IslandMetrics.railHeight + 4
         let tab = state.tab
-        let moduleScrollsX = (tab == .shelf || tab == .bar)
-        let moduleScrollsY = (tab == .clipboard || tab == .shortcuts || tab == .bar)
+        // Defer to the module's own scrolling only when it actually HAS content
+        // to scroll — an empty shelf has no scroller and must not eat swipes.
+        let moduleScrollsX = (tab == .shelf && !state.shelf.isEmpty) || tab == .bar
+        let moduleScrollsY = (tab == .clipboard && !state.clipboard.items.isEmpty)
+            || tab == .shortcuts || tab == .bar
 
         if abs(dx) >= abs(dy) {
             guard onRail || !moduleScrollsX else { return false }

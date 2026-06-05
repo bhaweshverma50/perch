@@ -81,6 +81,8 @@ final class IslandState: ObservableObject {
             .store(in: &bag)
         // Nested ObservableObjects don't propagate — but Bar item counts feed the
         // hull size, so the island must re-lay-out when the menu-bar mirror refreshes.
+        // (today/shortcuts/clipboard are deliberately NOT forwarded: nothing outside
+        // their own views reads them — add a forward here if hull sizing ever does.)
         menuBar.objectWillChange
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.objectWillChange.send() }

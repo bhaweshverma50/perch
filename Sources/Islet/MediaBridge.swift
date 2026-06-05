@@ -19,6 +19,8 @@ final class MediaBridge: ObservableObject {
     private var timer: AnyCancellable?
     /// "title|artist" of the artwork currently loaded — refetch only on track change.
     private var artworkKey: String?
+    /// One poll at a time — a slow osascript round-trip must not pile up.
+    private var refreshInFlight = false
 
     private enum Player: String {
         case spotify = "Spotify"
@@ -89,15 +91,47 @@ final class MediaBridge: ObservableObject {
             end try
         end tell
         """
-        guard let out = runScript(script),
-              let now = Self.parseNowPlaying(out, durationIsMilliseconds: player == .spotify)
-        else { return }
-        isPlaying = now.playing
-        trackTitle = now.title
-        trackArtist = now.artist
-        positionSeconds = now.position
-        durationSeconds = now.duration
-        fetchArtworkIfTrackChanged(player: player)
+        // The poll runs every 2-3s for the life of the app — an NSAppleScript
+        // round-trip here blocks the MainActor and hitches the island's springs.
+        // Run it through an osascript subprocess off-main instead. (Controls and
+        // the once-per-track artwork fetch stay on the quick main-thread path.)
+        guard !refreshInFlight else { return }
+        refreshInFlight = true
+        let isSpotify = player == .spotify
+        Task { [weak self] in
+            let out = await Self.runOsascript(script)
+            guard let self else { return }
+            self.refreshInFlight = false
+            guard let out,
+                  let now = Self.parseNowPlaying(out, durationIsMilliseconds: isSpotify)
+            else { return }
+            self.isPlaying = now.playing
+            self.trackTitle = now.title
+            self.trackArtist = now.artist
+            self.positionSeconds = now.position
+            self.durationSeconds = now.duration
+            self.fetchArtworkIfTrackChanged(player: player)
+        }
+    }
+
+    /// Run a script via /usr/bin/osascript on a background thread. Apple Events
+    /// from the subprocess attribute to Islet (the responsible parent), so the
+    /// existing Automation grant covers it.
+    nonisolated private static func runOsascript(_ source: String) async -> String? {
+        await Task.detached(priority: .utility) {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+            p.arguments = ["-e", source]
+            let pipe = Pipe()
+            p.standardOutput = pipe
+            p.standardError = FileHandle.nullDevice
+            do { try p.run() } catch { return nil }
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            p.waitUntilExit()
+            guard p.terminationStatus == 0 else { return nil }
+            return String(data: data, encoding: .utf8)?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }.value
     }
 
     struct NowPlaying: Equatable {
@@ -141,11 +175,14 @@ final class MediaBridge: ObservableObject {
 
         switch player {
         case .spotify:
-            // Spotify exposes a CDN URL — fetch it off the main actor.
+            // Spotify exposes a CDN URL — fetch it off the main actor. HTTPS only,
+            // and cap the payload: the URL string comes from another process.
             guard let urlString = runScript("tell application \"Spotify\" to get artwork url of current track"),
-                  let url = URL(string: urlString) else { artwork = nil; return }
+                  let url = URL(string: urlString),
+                  url.scheme == "https" else { artwork = nil; return }
             Task { [weak self] in
-                guard let data = try? await URLSession.shared.data(from: url).0 else { return }
+                guard let data = try? await URLSession.shared.data(from: url).0,
+                      data.count < 10_000_000 else { return }
                 await MainActor.run {
                     // A slow fetch must not clobber a newer track's art.
                     guard self?.artworkKey == key else { return }

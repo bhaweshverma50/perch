@@ -95,6 +95,12 @@ final class CamSession: ObservableObject {
     /// matching `stop()` (e.g. SwiftUI re-issuing onAppear).
     private var isConfigured = false
 
+    /// User intent, mutated ONLY on `queue`. start() is invoked from the async
+    /// requestAccess completion — which can land AFTER the user already left the
+    /// tab and stop() ran. Without this flag that late start() turns the camera
+    /// (and its green dot) back on with nobody watching.
+    private var wantsRunning = false
+
     /// Wired by the preview view so mirroring can be applied to the connection —
     /// which only EXISTS once the session has its input.
     weak var previewLayer: AVCaptureVideoPreviewLayer?
@@ -102,9 +108,10 @@ final class CamSession: ObservableObject {
     func start() {
         queue.async { [weak self] in
             guard let self else { return }
+            self.wantsRunning = true
             self.configureIfNeeded()
             // Re-check on this queue: a teardown may have landed first.
-            guard self.isConfigured else { return }
+            guard self.wantsRunning, self.isConfigured else { return }
             if !self.session.isRunning {
                 self.session.startRunning()
             }
@@ -112,14 +119,20 @@ final class CamSession: ObservableObject {
         }
     }
 
-    /// Un-mirrored by user preference: the feed reads like a photo, not a hand-held
-    /// mirror. Deterministic — applied right after the session starts (the preview
-    /// connection forms when the input lands), with one retry for the beat where
-    /// the layer lags the session.
+    deinit {
+        // Backstop: if the view tore down without a clean stop(), drop the feed.
+        let s = session
+        DispatchQueue.global().async { if s.isRunning { s.stopRunning() } }
+    }
+
+    /// MIRRORED by user preference (like FaceTime / a real mirror: lift your left
+    /// hand, the motion appears on the left of the image). Deterministic — applied
+    /// right after the session starts (the preview connection forms when the input
+    /// lands), with one retry for the beat where the layer lags the session.
     private func applyMirroring(retry: Bool = true) {
         if let connection = previewLayer?.connection, connection.isVideoMirroringSupported {
             connection.automaticallyAdjustsVideoMirroring = false
-            connection.isVideoMirrored = false
+            connection.isVideoMirrored = true
         } else if retry {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
                 self?.applyMirroring(retry: false)
@@ -130,6 +143,7 @@ final class CamSession: ObservableObject {
     func stop() {
         queue.async { [weak self] in
             guard let self else { return }
+            self.wantsRunning = false
             guard self.session.isRunning else { return }
             self.session.stopRunning()
         }

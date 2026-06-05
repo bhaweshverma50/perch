@@ -103,14 +103,18 @@ final class ShortcutsModel: ObservableObject {
                 return nil   // CLI missing or unrunnable — treat as no output / failure
             }
 
-            // Enforce the timeout on a sibling task: if the run overruns, terminate it
-            // so `waitUntilExit` below unblocks. nanoseconds clamp keeps the math safe.
+            // Enforce the timeout on a sibling task: if the run overruns, terminate
+            // it AND close the read end. Closing matters: a shortcut can spawn
+            // children that inherit the pipe's write end — terminating only the
+            // direct child leaves readDataToEndOfFile blocked on the grandchild's
+            // copy forever (the capsule would spin until app quit).
             let killer: Task<Void, Never>?
             if let timeout {
-                let nanos = UInt64(timeout.components.seconds) * 1_000_000_000
                 killer = Task.detached(priority: .utility) {
-                    try? await Task.sleep(nanoseconds: nanos)
+                    try? await Task.sleep(for: timeout)   // Duration-native: sub-second safe
+                    guard !Task.isCancelled else { return }
                     if process.isRunning { process.terminate() }
+                    try? pipe.fileHandleForReading.close()
                 }
             } else {
                 killer = nil
