@@ -30,13 +30,6 @@ final class NotchGeometryTests: XCTestCase {
         XCTAssertEqual(synth.contentDeadZoneWidth, 0)
     }
 
-    func testExpandedRectStaysTopAnchoredAndCentered() {
-        let r = geo.expandedRect
-        XCTAssertEqual(r.midX, 756, accuracy: 0.5)
-        XCTAssertEqual(r.maxY, 982, accuracy: 0.5)
-        XCTAssertEqual(r.size, NotchGeometry.expandedSize)
-    }
-
     func testSecondaryScreenOffsetsAreRespected() {
         // Screens left of the main display have negative origins — the island must
         // still center on THAT screen, not the global origin.
@@ -60,10 +53,17 @@ final class IslandMetricsTests: XCTestCase {
         XCTAssertEqual(compact.width, 360)
     }
 
+    func testMinimalOnSyntheticPillNeedsNoLip() {
+        // The pill is fully visible — minimal activity renders INSIDE it.
+        var synth = m
+        synth.isSynthetic = true
+        XCTAssertEqual(synth.hullSize(phase: .minimal, tab: .media), synth.notch)
+    }
+
     func testExpandedHullsAreContentHugging() {
         // No more fixed 580×230 — every module declares its own hull.
-        XCTAssertEqual(m.hullSize(phase: .expanded, tab: .media), CGSize(width: 360, height: 124))
-        XCTAssertEqual(m.hullSize(phase: .expanded, tab: .shelf, shelfCount: 0), CGSize(width: 360, height: 100))
+        XCTAssertEqual(m.hullSize(phase: .expanded, tab: .media), CGSize(width: 364, height: 124))
+        XCTAssertEqual(m.hullSize(phase: .expanded, tab: .shelf, shelfCount: 0), CGSize(width: 364, height: 100))
         XCTAssertEqual(m.hullSize(phase: .expanded, tab: .clipboard), CGSize(width: 388, height: 158))
     }
 
@@ -87,10 +87,17 @@ final class IslandMetricsTests: XCTestCase {
     }
 
     func testExpandedHullsAreWideEnoughForTheRail() {
-        // Rail needs: notch + 2 flanks of (outer pad 14 + two 28pt icons + 6 gap).
-        let railMinimum: CGFloat = 185 + 2 * (14 + 28 + 6 + 28)
+        // Model the REAL RailRow layout: the central dead zone is notch + 24pt
+        // breathing room (contentDeadZoneWidth), plus outer padding and a two-icon
+        // cluster (28 + 6 + 28) on each flank. The first version of this test
+        // understated the dead zone by 24pt and waved through overflowing hulls.
+        let geo = NotchGeometry(screen: CGRect(x: 0, y: 0, width: 1512, height: 982),
+                                notchWidth: 185, notchHeight: 32, isSynthetic: false)
+        let flank: CGFloat = 28 + 6 + 28
+        let railMinimum = geo.contentDeadZoneWidth + 2 * IslandMetrics.outerPadH + 2 * flank
         for tab in IslandTab.railTabs {
-            XCTAssertGreaterThanOrEqual(m.hullSize(phase: .expanded, tab: tab).width, railMinimum)
+            XCTAssertGreaterThanOrEqual(m.hullSize(phase: .expanded, tab: tab).width, railMinimum,
+                                        "\(tab) hull can't fit the rail without invading the dead zone")
         }
     }
 

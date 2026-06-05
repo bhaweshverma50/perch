@@ -14,6 +14,10 @@ struct ExpandedIsland: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding(.horizontal, IslandMetrics.outerPadH)
                 .padding(.bottom, IslandMetrics.outerPadBottom)
+                // Cross-fade module bodies while the hull drawer-morphs around them
+                // (a hard cut mid-spring reads as a glitch).
+                .id(state.tab)
+                .transition(.opacity.combined(with: .offset(y: 4)))
         }
         .onAppear {
             if state.tab == .media { state.media.startPolling() }
@@ -61,7 +65,9 @@ struct RailRow: View {
     private func railIcons(_ tabs: [IslandTab]) -> some View {
         HStack(spacing: 6) {
             ForEach(tabs) { tab in
-                RailIcon(tab: tab, isActive: state.tab == tab) { state.tab = tab }
+                RailIcon(tab: tab, isActive: state.tab == tab) {
+                    withAnimation(.easeOut(duration: 0.18)) { state.tab = tab }
+                }
             }
         }
     }

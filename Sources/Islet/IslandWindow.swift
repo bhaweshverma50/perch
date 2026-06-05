@@ -1,5 +1,4 @@
 import AppKit
-import Combine
 import SwiftUI
 
 /// Borderless, non-activating panel that floats over the notch / menu-bar area.
@@ -32,10 +31,15 @@ final class IslandPanel: NSPanel {
 
 /// Click-through honesty: the pre-grown panel is mostly transparent margin — clicks
 /// outside the island hull must fall through to the menu bar / desktop beneath.
+/// Flipped so its coordinates match SwiftUI's window space (top-left origin) and the
+/// live animated hull frame can be used directly.
 final class HullHitTestView: NSView {
-    /// Island hull in this view's coordinates (bottom-left origin). Updated by the
-    /// controller whenever phase / tab / content counts change.
+    /// Island hull in this view's (flipped) coordinates. Driven by the LIVE SwiftUI
+    /// frame, so the hit rect tracks the springing shape frame-by-frame instead of
+    /// snapping to the destination while pixels are still transparent.
     var hullRect: CGRect = .zero
+
+    override var isFlipped: Bool { true }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         // `point` arrives in the superview's coordinate space.
@@ -51,7 +55,6 @@ final class IslandWindowController {
     let geometry: NotchGeometry
     private let state: IslandState
     private let container = HullHitTestView()
-    private var bag = Set<AnyCancellable>()
 
     private var metrics: IslandMetrics { geometry.metrics }
 
@@ -88,33 +91,44 @@ final class IslandWindowController {
 
         state.onPhaseChange = { [weak self] phase in self?.resizePanel(for: phase) }
 
-        // Hull also changes with tab switches / shelf count while expanded — keep the
-        // hit-test rect honest.
-        state.objectWillChange
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                DispatchQueue.main.async { self?.syncHullRect() }
-            }
-            .store(in: &bag)
+        // The LIVE animated hull frame (SwiftUI window coords == our flipped
+        // container coords) drives the hit rect — it follows the spring exactly,
+        // covering open, module morphs, and collapse without model-target snapping.
+        state.hullFrameChanged = { [weak self] frame in
+            self?.container.hullRect = frame
+        }
 
         syncHullRect()
         panel.orderFrontRegardless()
+
+        // Right-click anywhere on the island → Bar. (Long-press only works while
+        // collapsed — the hover dwell beats human press timing once expanded.)
+        rightClickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.rightMouseDown]) { [weak self] event in
+            guard let self, event.window === self.panel else { return event }
+            self.state.expand(showing: .bar)
+            return nil
+        }
     }
 
-    /// Island hull in global (bottom-left) coordinates: top-anchored, centered in
-    /// the panel.
+    private var rightClickMonitor: Any?
+
+    /// Island hull in global (bottom-left) coordinates, derived from the live
+    /// (flipped, panel-local) hit rect.
     private func hullGlobalRect() -> CGRect {
-        let hull = currentHullSize
+        let hull = container.hullRect
+        guard hull != .zero else { return panel.frame }
         let pf = panel.frame
-        return CGRect(x: pf.midX - hull.width / 2, y: pf.maxY - hull.height,
+        return CGRect(x: pf.minX + hull.minX,
+                      y: pf.maxY - hull.maxY,
                       width: hull.width, height: hull.height)
     }
 
+    /// Model-derived fallback used before SwiftUI reports its first live frame.
     private func syncHullRect() {
         let hull = currentHullSize
         let size = panel.frame.size
         container.hullRect = CGRect(x: (size.width - hull.width) / 2,
-                                    y: size.height - hull.height,
+                                    y: 0,
                                     width: hull.width, height: hull.height)
     }
 
@@ -124,14 +138,14 @@ final class IslandWindowController {
         let target = phase == .expanded
             ? geometry.maxPanelRect
             : geometry.panelRect(forHull: currentHullSize)
+        // The live SwiftUI frame re-reports right after any panel resize, so the hit
+        // rect heals itself — no model-target snapping here.
         if target.width >= panel.frame.width && target.height >= panel.frame.height {
             panel.setFrame(target, display: true)
-            syncHullRect()
         } else {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
                 guard let self, self.state.phase == phase else { return }
                 self.panel.setFrame(target, display: true)
-                self.syncHullRect()
             }
         }
     }

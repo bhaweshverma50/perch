@@ -13,6 +13,9 @@ enum IslandPhase: Equatable {
 struct IslandMetrics {
     /// Hardware notch (or synthetic pill) size — the idle hull.
     let notch: CGSize
+    /// Synthetic pills are fully visible, so minimal-state activity renders INSIDE
+    /// the pill — no glow lip below it.
+    var isSynthetic: Bool = false
 
     // Chrome shared by every expanded module: icon rail on the notch row, a small gap,
     // then the body, then bottom padding.
@@ -43,10 +46,13 @@ struct IslandMetrics {
             return notch
         case .minimal:
             // Grows DOWN only — the under-notch line (focus glow) needs visible pixels;
-            // sideways growth is compact territory.
+            // sideways growth is compact territory. Synthetic pills are visible
+            // already, so the glow renders inside them.
+            guard !isSynthetic else { return notch }
             return CGSize(width: notch.width, height: notch.height + NotchGeometry.lip)
         case .compact:
-            // Wings flanking the notch + room for one under-notch line.
+            // Wings flanking the notch + room for one under-notch line. Staged for
+            // the now-playing-wings task — nothing transitions here yet.
             return CGSize(width: 360, height: notch.height + 18)
         case .expanded:
             return expandedHull(for: tab, shelfCount: shelfCount, barItems: barItems)
@@ -59,18 +65,20 @@ struct IslandMetrics {
             CGSize(width: min(s.width, Self.maxHull.width),
                    height: min(s.height, Self.maxHull.height))
         }
+        // Narrowest rail-bearing hull: dead zone (notch+24) + 2×outer pad + a
+        // two-icon flank each side = 361 on the hardware notch — hence 364 floors.
         switch tab {
         case .media:
-            return CGSize(width: 360, height: 124)
+            return CGSize(width: 364, height: 124)
         case .shelf:
-            guard shelfCount > 0 else { return CGSize(width: 360, height: 100) }
+            guard shelfCount > 0 else { return CGSize(width: 364, height: 100) }
             // 76pt per tile cell + room for the drag hint; clamps to the max hull.
             let bodyW = 88 + CGFloat(shelfCount) * 76
-            return clamped(CGSize(width: max(360, bodyW + 2 * Self.outerPadH), height: 132))
+            return clamped(CGSize(width: max(364, bodyW + 2 * Self.outerPadH), height: 132))
         case .clipboard:
             return CGSize(width: 388, height: 158)
         case .pomodoro:
-            return CGSize(width: 360, height: 120)
+            return CGSize(width: 364, height: 120)
         case .bar:
             // Two labelled chip rows + footer; width hugs the bigger row.
             let perRow = max(1, (barItems + 1) / 2)

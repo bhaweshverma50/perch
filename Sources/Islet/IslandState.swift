@@ -40,7 +40,6 @@ final class IslandState: ObservableObject {
 
     let pomodoro = PomodoroModel()
     let clipboard = ClipboardHistory()
-    let stats = SystemStats()
     let media = MediaBridge()
     let menuBar = MenuBarItemsModel()
 
@@ -51,6 +50,11 @@ final class IslandState: ObservableObject {
 
     /// Wired by the window controller: pre-grows/shrinks the panel around animations.
     var onPhaseChange: ((IslandPhase) -> Void)?
+
+    /// Wired by the window controller: the island's LIVE animated frame (SwiftUI
+    /// window coords, top-left origin) — drives the click-through hit rect so it
+    /// tracks the springing shape instead of snapping to the destination.
+    var hullFrameChanged: ((CGRect) -> Void)?
 
     private var collapseWork: DispatchWorkItem?
     private var dwellWork: DispatchWorkItem?
@@ -65,6 +69,12 @@ final class IslandState: ObservableObject {
             .sink { [weak self] _ in
                 DispatchQueue.main.async { self?.syncRestingPhase() }
             }
+            .store(in: &bag)
+        // Nested ObservableObjects don't propagate — but Bar item counts feed the
+        // hull size, so the island must re-lay-out when the menu-bar mirror refreshes.
+        menuBar.objectWillChange
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &bag)
     }
 

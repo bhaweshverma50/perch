@@ -16,7 +16,6 @@ struct NotchGeometry: Equatable {
     /// occludes everything inside its own bounds, so without this lip the collapsed
     /// pomodoro glow would never be visible. Only used while something needs to show.
     static let lip: CGFloat = 6
-    static let expandedSize = CGSize(width: 580, height: 230)
 
     /// Collapsed window rect: hugs the hardware notch EXACTLY — fully occluded by the
     /// bezel, so idle Islet is invisible and never paints over windows below the bar.
@@ -56,16 +55,8 @@ struct NotchGeometry: Equatable {
     var maxPanelRect: CGRect { panelRect(forHull: IslandMetrics.maxHull) }
 
     var metrics: IslandMetrics {
-        IslandMetrics(notch: CGSize(width: notchWidth, height: notchHeight))
-    }
-
-    /// Expanded window rect: top-anchored, centered over the notch.
-    var expandedRect: CGRect {
-        let s = Self.expandedSize
-        return CGRect(x: screen.midX - s.width / 2,
-                      y: screen.maxY - s.height,
-                      width: s.width,
-                      height: s.height)
+        IslandMetrics(notch: CGSize(width: notchWidth, height: notchHeight),
+                      isSynthetic: isSynthetic)
     }
 
     /// Build from a screen, detecting hardware notch metrics; falls back to a synthetic

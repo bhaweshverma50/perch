@@ -59,6 +59,17 @@ struct IslandRootView: View {
             // Detach from whatever's behind only when floating over content.
             .shadow(color: .black.opacity(phase == .expanded ? 0.35 : 0), radius: 18, y: 8)
             .frame(width: size.width, height: size.height)
+            // Report the LIVE animated frame — the click-through hit rect tracks the
+            // springing shape instead of snapping to the destination size.
+            .background(
+                GeometryReader { geo in
+                    Color.clear
+                        .onAppear { state.hullFrameChanged?(geo.frame(in: .global)) }
+                        .onChange(of: geo.frame(in: .global)) { _, f in
+                            state.hullFrameChanged?(f)
+                        }
+                }
+            )
             .contentShape(Rectangle())
             .animation(hullSpring, value: size)
             .animation(hullSpring, value: phase)
