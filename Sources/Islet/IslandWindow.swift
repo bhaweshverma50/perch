@@ -123,6 +123,10 @@ final class IslandWindowController {
     private var scrollMonitor: Any?
     private var swipeX = SwipeAccumulator(threshold: 50)
     private var swipeY = SwipeAccumulator(threshold: 60)
+    /// One step per physical gesture: a single flick emits dozens of deltas plus a
+    /// momentum tail — without the latch one swipe jumped several modules.
+    private var swipeLatched = false
+    private var lastScrollAt: TimeInterval = 0
 
     /// Returns true when the event was consumed as a swipe gesture.
     ///
@@ -130,14 +134,23 @@ final class IslandWindowController {
     /// the gesture for its own scrolling (Shelf/Bar scroll horizontally; Clips,
     /// Do and Bar scroll vertically) — there, only the rail row swipes.
     private func handleScroll(_ event: NSEvent) -> Bool {
-        if event.phase == .began { swipeX.reset(); swipeY.reset() }
+        // New gesture: explicit phase, or a quiet gap (wheel mice send no phases).
+        if event.phase == .began || event.timestamp - lastScrollAt > 0.3 {
+            swipeX.reset()
+            swipeY.reset()
+            swipeLatched = false
+        }
+        lastScrollAt = event.timestamp
+
         let dx = event.scrollingDeltaX
         let dy = event.scrollingDeltaY
+        let isMomentum = !event.momentumPhase.isEmpty
 
         guard state.phase == .expanded else {
             // Collapsed/compact: any decisive vertical swipe opens — direction-
             // agnostic so natural-scrolling preferences can't strand the gesture.
-            if abs(dy) > abs(dx), swipeY.add(dy) != 0 {
+            if !swipeLatched, !isMomentum, abs(dy) > abs(dx), swipeY.add(dy) != 0 {
+                swipeLatched = true
                 state.expand()
             }
             return true
@@ -151,15 +164,22 @@ final class IslandWindowController {
 
         if abs(dx) >= abs(dy) {
             guard onRail || !moduleScrollsX else { return false }
+            guard !swipeLatched, !isMomentum else { return true }
             let step = swipeX.add(dx)
             // Natural scrolling: fingers moving left produce negative deltaX —
             // and fingers-left should page to the NEXT module.
-            if step != 0 { state.cycleTab(by: step > 0 ? -1 : 1) }
+            if step != 0 {
+                swipeLatched = true
+                state.cycleTab(by: step > 0 ? -1 : 1)
+            }
             return true
         } else {
             guard onRail || !moduleScrollsY else { return false }
-            // Fingers up (negative deltaY under natural scrolling) → close.
-            if swipeY.add(dy) < 0 { state.collapseNow() }
+            guard !swipeLatched, !isMomentum else { return true }
+            if swipeY.add(dy) < 0 {
+                swipeLatched = true
+                state.collapseNow()
+            }
             return true
         }
     }
