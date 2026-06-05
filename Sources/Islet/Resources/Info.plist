@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>com.islet.poc</string>
+	<key>CFBundleName</key>
+	<string>Islet</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.2.0</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Islet shows your upcoming events in the Today module of the island.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Islet's Cam module shows a quick webcam mirror inside the island.</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Islet controls Music or Spotify playback from the island's Media module.</string>
+</dict>
+</plist>

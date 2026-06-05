@@ -9,7 +9,18 @@ let package = Package(
     targets: [
         .executableTarget(
             name: "Islet",
-            path: "Sources/Islet"
+            path: "Sources/Islet",
+            exclude: ["Resources/Info.plist"],
+            // Bare SPM executables have no Info.plist — but EventKit/AVFoundation
+            // ABORT the process without usage strings. Embed one in the binary.
+            linkerSettings: [
+                .unsafeFlags([
+                    "-Xlinker", "-sectcreate",
+                    "-Xlinker", "__TEXT",
+                    "-Xlinker", "__info_plist",
+                    "-Xlinker", "Sources/Islet/Resources/Info.plist",
+                ])
+            ]
         ),
         .testTarget(
             name: "IsletTests",
