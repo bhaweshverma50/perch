@@ -125,29 +125,41 @@ final class IslandWindowController {
     private var swipeY = SwipeAccumulator(threshold: 60)
 
     /// Returns true when the event was consumed as a swipe gesture.
+    ///
+    /// Swipes work across the whole island EXCEPT where the active module needs
+    /// the gesture for its own scrolling (Shelf/Bar scroll horizontally; Clips,
+    /// Do and Bar scroll vertically) — there, only the rail row swipes.
     private func handleScroll(_ event: NSEvent) -> Bool {
         if event.phase == .began { swipeX.reset(); swipeY.reset() }
         let dx = event.scrollingDeltaX
         let dy = event.scrollingDeltaY
 
-        if state.phase == .expanded {
-            // Only the rail row (top 32pt) is swipe territory while open.
-            let fromTop = panel.frame.height - event.locationInWindow.y
-            guard fromTop <= IslandMetrics.railHeight + 4 else { return false }
-            if abs(dx) >= abs(dy) {
-                let step = swipeX.add(dx)
-                // Natural scrolling: fingers moving left produce positive deltaX.
-                if step != 0 { state.cycleTab(by: step > 0 ? -1 : 1) }
-            } else if swipeY.add(dy) < 0 {
-                // Fingers up → negative deltaY → close.
-                state.collapseNow()
-            }
-            return true
-        } else {
-            // Collapsed/compact: fingers down (positive deltaY) → open.
-            if abs(dy) > abs(dx), swipeY.add(dy) > 0 {
+        guard state.phase == .expanded else {
+            // Collapsed/compact: any decisive vertical swipe opens — direction-
+            // agnostic so natural-scrolling preferences can't strand the gesture.
+            if abs(dy) > abs(dx), swipeY.add(dy) != 0 {
                 state.expand()
             }
+            return true
+        }
+
+        let fromTop = panel.frame.height - event.locationInWindow.y
+        let onRail = fromTop <= IslandMetrics.railHeight + 4
+        let tab = state.tab
+        let moduleScrollsX = (tab == .shelf || tab == .bar)
+        let moduleScrollsY = (tab == .clipboard || tab == .shortcuts || tab == .bar)
+
+        if abs(dx) >= abs(dy) {
+            guard onRail || !moduleScrollsX else { return false }
+            let step = swipeX.add(dx)
+            // Natural scrolling: fingers moving left produce negative deltaX —
+            // and fingers-left should page to the NEXT module.
+            if step != 0 { state.cycleTab(by: step > 0 ? -1 : 1) }
+            return true
+        } else {
+            guard onRail || !moduleScrollsY else { return false }
+            // Fingers up (negative deltaY under natural scrolling) → close.
+            if swipeY.add(dy) < 0 { state.collapseNow() }
             return true
         }
     }

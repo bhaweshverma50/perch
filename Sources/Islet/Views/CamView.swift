@@ -149,13 +149,7 @@ private struct CameraPreview: NSViewRepresentable {
         let view = PreviewNSView()
         view.previewLayer.session = session.session
         view.previewLayer.videoGravity = .resizeAspectFill
-        // Un-mirrored by user preference: show the feed as the camera sees it
-        // (like a photo, not a hand-held mirror).
-        if let connection = view.previewLayer.connection,
-           connection.isVideoMirroringSupported {
-            connection.automaticallyAdjustsVideoMirroring = false
-            connection.isVideoMirrored = false
-        }
+        view.disableMirroringWhenConnected()
         return view
     }
 
@@ -166,6 +160,26 @@ private struct CameraPreview: NSViewRepresentable {
 /// feed resizes cleanly with the island's tall body.
 private final class PreviewNSView: NSView {
     let previewLayer = AVCaptureVideoPreviewLayer()
+    private var connectionObservation: NSKeyValueObservation?
+
+    /// Un-mirrored by user preference: show the feed as the camera sees it (like a
+    /// photo, not a hand-held mirror). The layer has NO connection until the session
+    /// gets its input (configured later, on the session queue) — setting the flag in
+    /// makeNSView lands on nil and the default auto-mirroring silently wins. Observe
+    /// the connection and apply the moment it exists.
+    func disableMirroringWhenConnected() {
+        applyMirroring()
+        connectionObservation = previewLayer.observe(\.connection, options: [.new]) { [weak self] _, _ in
+            DispatchQueue.main.async { self?.applyMirroring() }
+        }
+    }
+
+    private func applyMirroring() {
+        guard let connection = previewLayer.connection,
+              connection.isVideoMirroringSupported else { return }
+        connection.automaticallyAdjustsVideoMirroring = false
+        connection.isVideoMirrored = false
+    }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
