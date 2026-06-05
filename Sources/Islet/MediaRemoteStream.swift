@@ -19,15 +19,26 @@ final class MediaRemoteStream {
         var appBundleID: String?
         /// Only set when the payload carried (new) artwork bytes.
         var artwork: NSImage?
+        /// True when this payload is AUTHORITATIVE for artwork (a full payload, or
+        /// a diff that carried artworkData) — then `artwork` (even nil) replaces
+        /// the current image. False on art-less diffs: keep what's showing.
+        var artworkAuthoritative: Bool
+        /// For browser/helper players the parent app is the honest name source.
+        var parentBundleID: String?
     }
 
     var onUpdate: ((Snapshot) -> Void)?
+    /// Fired (on the stream queue) when respawning gives up — the owner should
+    /// fall back to AppleScript polling instead of going dark forever.
+    var onUnavailable: (() -> Void)?
 
     private let queue = DispatchQueue(label: "com.islet.mediaremote")
     private var process: Process?
     private var buffer = Data()
     private var payload: [String: Any] = [:]
     private var stopped = false
+    private var respawnCount = 0
+    private var lastSpawnAt = Date.distantPast
 
     // MARK: Resources
 
@@ -64,12 +75,14 @@ final class MediaRemoteStream {
         queue.async { [weak self] in self?.spawn() }
     }
 
+    /// SYNCHRONOUS by design: the only caller that matters is app termination,
+    /// and an async hop would lose the race against process exit — the perl
+    /// child would survive as an orphan (observed live).
     func stop() {
-        queue.async { [weak self] in
-            guard let self else { return }
-            self.stopped = true
-            self.process?.terminate()
-            self.process = nil
+        queue.sync {
+            stopped = true
+            process?.terminate()
+            process = nil
         }
     }
 
@@ -89,16 +102,30 @@ final class MediaRemoteStream {
         }
         p.terminationHandler = { [weak self] _ in
             // The perl host dying (player quit, system pressure) must not silence
-            // the wings forever — respawn with a small backoff.
+            // the wings forever — respawn with capped exponential backoff. Rapid
+            // immediate exits mean the adapter is broken: give up and let the
+            // owner fall back to AppleScript rather than fork-bombing perl.
             pipe.fileHandleForReading.readabilityHandler = nil
             guard let self else { return }
-            self.queue.asyncAfter(deadline: .now() + 3) { [weak self] in
-                guard let self, !self.stopped else { return }
-                self.spawn()
+            self.queue.async {
+                guard !self.stopped else { return }
+                let ranFor = Date().timeIntervalSince(self.lastSpawnAt)
+                if ranFor > 30 { self.respawnCount = 0 } else { self.respawnCount += 1 }
+                guard self.respawnCount <= 5 else {
+                    self.stopped = true
+                    self.onUnavailable?()
+                    return
+                }
+                let backoff = min(3.0 * pow(2.0, Double(max(0, self.respawnCount - 1))), 60.0)
+                self.queue.asyncAfter(deadline: .now() + backoff) { [weak self] in
+                    guard let self, !self.stopped else { return }
+                    self.spawn()
+                }
             }
         }
         do {
             try p.run()
+            lastSpawnAt = Date()
             process = p
         } catch {
             process = nil
@@ -130,12 +157,14 @@ final class MediaRemoteStream {
     }
 
     /// Full payloads REPLACE state (an empty one means "nothing playing");
-    /// diffs overlay it.
+    /// diffs overlay it — with JSON null meaning "this key was REMOVED".
     nonisolated static func merge(base: [String: Any], update: [String: Any],
                                   isDiff: Bool) -> [String: Any] {
         guard isDiff else { return update }
         var merged = base
-        for (k, v) in update { merged[k] = v }
+        for (k, v) in update {
+            if v is NSNull { merged.removeValue(forKey: k) } else { merged[k] = v }
+        }
         return merged
     }
 
@@ -157,7 +186,9 @@ final class MediaRemoteStream {
             elapsedAt: (payload["timestamp"] as? String).flatMap(Self.isoFormatter.date(from:)) ?? Date(),
             duration: payload["duration"] as? Double ?? 0,
             appBundleID: payload["bundleIdentifier"] as? String,
-            artwork: artwork)
+            artwork: artwork,
+            artworkAuthoritative: artworkChanged,
+            parentBundleID: payload["parentApplicationBundleIdentifier"] as? String)
     }
 
     nonisolated private static let isoFormatter = ISO8601DateFormatter()

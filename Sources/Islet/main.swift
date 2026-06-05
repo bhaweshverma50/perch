@@ -35,6 +35,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func toggleIsland() {
         state.toggleIsland()
     }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        // The MediaRemote perl stream is a long-lived child — without this it
+        // would outlive the app as an orphan.
+        state.media.shutdown()
+    }
 }
 
 // Top-level code in main.swift is nonisolated; the delegate is MainActor. We ARE on the

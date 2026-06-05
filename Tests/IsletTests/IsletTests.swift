@@ -165,6 +165,14 @@ final class MediaRemoteStreamTests: XCTestCase {
         XCTAssertTrue(cleared.isEmpty, "an empty FULL payload means nothing playing")
     }
 
+    func testMergeTreatsNullAsKeyRemoval() {
+        let base: [String: Any] = ["title": "Song", "artist": "Someone"]
+        let merged = MediaRemoteStream.merge(base: base,
+                                             update: ["artist": NSNull()], isDiff: true)
+        XCTAssertEqual(merged["title"] as? String, "Song")
+        XCTAssertNil(merged["artist"], "JSON null in a diff removes the key — it must not poison state")
+    }
+
     func testSnapshotMapping() {
         let snap = MediaRemoteStream.snapshot(from: [
             "title": "Come Inside", "artist": "Paul McCartney", "playing": true,

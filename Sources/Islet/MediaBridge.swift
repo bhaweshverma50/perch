@@ -29,6 +29,9 @@ final class MediaBridge: ObservableObject {
     private var stream: MediaRemoteStream?
     private(set) var streamActive = false
     private var probeFailed = false
+    /// Set synchronously BEFORE the async probe — re-entrant startAmbientPolling
+    /// calls during the probe window must not spawn a second stream.
+    private var isAttaching = false
     private var positionTicker: AnyCancellable?
     /// Elapsed-seconds anchor: live position = anchor + (now - anchorAt) while playing.
     private var anchorElapsed: Double = 0
@@ -64,11 +67,13 @@ final class MediaBridge: ObservableObject {
     /// Prefer the MediaRemote stream (real-time, app-agnostic); AppleScript polling
     /// is the fallback when the adapter is missing or no longer entitled.
     func startAmbientPolling() {
-        guard stream == nil else { return }
+        guard stream == nil, !isAttaching else { return }
         guard !probeFailed else { startPolling(interval: 3.0); return }
+        isAttaching = true
         Task { [weak self] in
             let entitled = await MediaRemoteStream.probe()
             guard let self else { return }
+            self.isAttaching = false
             if entitled {
                 self.attachStream()
             } else {
@@ -83,11 +88,32 @@ final class MediaBridge: ObservableObject {
         timer = nil
         let s = MediaRemoteStream()
         s.onUpdate = { [weak self] snap in self?.apply(snap) }
+        s.onUnavailable = { [weak self] in
+            DispatchQueue.main.async { self?.streamFailed() }
+        }
         s.start()
         stream = s
         // 1Hz local ticker keeps the scrubber moving between diffs — no IPC.
         positionTicker = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
             .sink { [weak self] _ in self?.tickPosition() }
+    }
+
+    /// The stream gave up (rapid respawn failures) — drop to AppleScript polling
+    /// rather than going dark.
+    private func streamFailed() {
+        stream = nil
+        streamActive = false
+        positionTicker = nil
+        probeFailed = true
+        startPolling(interval: 3.0)
+    }
+
+    /// Tear down the long-lived perl stream so it never outlives the app.
+    func shutdown() {
+        stream?.stop()
+        stream = nil
+        positionTicker = nil
+        timer = nil
     }
 
     private func apply(_ snap: MediaRemoteStream.Snapshot) {
@@ -107,10 +133,15 @@ final class MediaBridge: ObservableObject {
         durationSeconds = snap.duration
         anchorElapsed = snap.elapsed
         anchorAt = snap.elapsedAt
-        if let art = snap.artwork { artwork = art }
-        sourceName = snap.appBundleID.flatMap {
+        // Authoritative payloads replace art even with nil (track without artwork
+        // must not keep the previous cover); art-less diffs keep what's showing.
+        if snap.artworkAuthoritative { artwork = snap.artwork }
+        // Browser/helper players report a helper bundle — the parent app is the
+        // honest display name.
+        let nameSource = snap.parentBundleID ?? snap.appBundleID
+        sourceName = nameSource.flatMap {
             NSRunningApplication.runningApplications(withBundleIdentifier: $0).first?.localizedName
-        } ?? snap.appBundleID
+        } ?? nameSource
         tickPosition()
     }
 
@@ -122,7 +153,15 @@ final class MediaBridge: ObservableObject {
     }
 
     func playPause() {
-        if streamActive { MediaRemoteStream.send(.togglePlayPause); return }
+        if streamActive {
+            MediaRemoteStream.send(.togglePlayPause)
+            // Optimistic flip so the ticker pauses immediately; the stream's
+            // diff confirms (or corrects) within a beat.
+            anchorElapsed = positionSeconds
+            anchorAt = Date()
+            isPlaying.toggle()
+            return
+        }
         run("playpause"); refresh()
     }
     func nextTrack() {
@@ -191,6 +230,9 @@ final class MediaBridge: ObservableObject {
             let out = await Self.runOsascript(script)
             guard let self else { return }
             self.refreshInFlight = false
+            // The stream may have attached while this poll was in flight — its
+            // push data must not be clobbered by a stale AppleScript readback.
+            guard !self.streamActive else { return }
             guard let out,
                   let now = Self.parseNowPlaying(out, durationIsMilliseconds: isSpotify)
             else { return }

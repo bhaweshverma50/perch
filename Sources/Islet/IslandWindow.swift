@@ -116,19 +116,13 @@ final class IslandWindowController {
         panel.canBecomeVisibleWithoutLogin = true
         let dnc = DistributedNotificationCenter.default()
         dnc.addObserver(forName: .init("com.apple.screenIsLocked"), object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                self.state.screenLocked(true)
-                self.panel.level = NSWindow.Level(rawValue: Int(CGShieldingWindowLevel()))
-            }
+            MainActor.assumeIsolated { self?.setLocked(true) }
         }
         dnc.addObserver(forName: .init("com.apple.screenIsUnlocked"), object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                self.state.screenLocked(false)
-                self.panel.level = .statusBar
-            }
+            MainActor.assumeIsolated { self?.setLocked(false) }
         }
+        // Launched while already locked? The notification has long since fired.
+        if Self.sessionIsLocked() { setLocked(true) }
 
         // Trackpad swipes: scroll-down on the collapsed notch opens the island;
         // on the RAIL ROW of the open island, horizontal swipes cycle modules and
@@ -142,6 +136,32 @@ final class IslandWindowController {
 
     private var rightClickMonitor: Any?
     private var scrollMonitor: Any?
+    private var lockWatchdog: Timer?
+
+    private func setLocked(_ locked: Bool) {
+        state.screenLocked(locked)
+        panel.level = locked
+            ? NSWindow.Level(rawValue: Int(CGShieldingWindowLevel()))
+            : .statusBar
+        lockWatchdog?.invalidate()
+        lockWatchdog = nil
+        if locked {
+            // The lock notifications are undocumented — a dropped unlock would
+            // strand the panel ABOVE everything (dialogs, screenshots) forever.
+            // While elevated, periodically re-check ground truth.
+            lockWatchdog = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    if !Self.sessionIsLocked() { self.setLocked(false) }
+                }
+            }
+        }
+    }
+
+    private static func sessionIsLocked() -> Bool {
+        guard let dict = CGSessionCopyCurrentDictionary() as? [String: Any] else { return false }
+        return (dict["CGSSessionScreenIsLocked"] as? Bool) ?? false
+    }
     private var swipeX = SwipeAccumulator(threshold: 50)
     private var swipeY = SwipeAccumulator(threshold: 60)
     /// One step per physical gesture: a single flick emits dozens of deltas plus a
