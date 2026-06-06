@@ -1,5 +1,5 @@
 import XCTest
-@testable import Islet
+@testable import Perch
 
 final class NotchGeometryTests: XCTestCase {
     let geo = NotchGeometry(screen: CGRect(x: 0, y: 0, width: 1512, height: 982),

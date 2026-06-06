@@ -89,7 +89,7 @@ final class CamSession: ObservableObject {
 
     /// Serial: every configure/start/stop is ordered, so a fast tab-toggle can't
     /// race a half-built session into `startRunning`.
-    private let queue = DispatchQueue(label: "com.islet.cam.session")
+    private let queue = DispatchQueue(label: "com.perch.cam.session")
 
     /// Guard against double-configuration if `start()` is called twice before a
     /// matching `stop()` (e.g. SwiftUI re-issuing onAppear).

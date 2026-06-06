@@ -1,5 +1,5 @@
 import XCTest
-@testable import Islet
+@testable import Perch
 
 /// `ShortcutsModel.parse` is the only logic in the Do module that doesn't touch a
 /// Process — everything that can be tested without spawning `/usr/bin/shortcuts`

@@ -187,7 +187,7 @@ struct BarView: View {
                     Image(systemName: "rectangle.dashed.badge.record")
                         .font(.system(size: 20))
                         .foregroundStyle(.white.opacity(0.4))
-                    Text("Islet needs Screen Recording access to mirror the menu bar")
+                    Text("Perch needs Screen Recording access to mirror the menu bar")
                         .font(.system(size: 10.5))
                         .foregroundStyle(.white.opacity(0.6))
                         .multilineTextAlignment(.center)

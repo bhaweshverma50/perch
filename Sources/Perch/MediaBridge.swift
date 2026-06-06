@@ -246,7 +246,7 @@ final class MediaBridge: ObservableObject {
     }
 
     /// Run a script via /usr/bin/osascript on a background thread. Apple Events
-    /// from the subprocess attribute to Islet (the responsible parent), so the
+    /// from the subprocess attribute to Perch (the responsible parent), so the
     /// existing Automation grant covers it.
     nonisolated private static func runOsascript(_ source: String) async -> String? {
         await Task.detached(priority: .utility) {

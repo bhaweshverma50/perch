@@ -1,5 +1,5 @@
 import XCTest
-@testable import Islet
+@testable import Perch
 
 final class TodayRowsTests: XCTestCase {
     // A fixed clock so every expectation is deterministic — no Date() in assertions.

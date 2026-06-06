@@ -18,7 +18,7 @@ struct NotchGeometry: Equatable {
     static let lip: CGFloat = 6
 
     /// Collapsed window rect: hugs the hardware notch EXACTLY — fully occluded by the
-    /// bezel, so idle Islet is invisible and never paints over windows below the bar.
+    /// bezel, so idle Perch is invisible and never paints over windows below the bar.
     var collapsedRect: CGRect {
         CGRect(x: screen.midX - notchWidth / 2,
                y: screen.maxY - notchHeight,

@@ -32,7 +32,7 @@ final class MediaRemoteStream {
     /// fall back to AppleScript polling instead of going dark forever.
     var onUnavailable: (() -> Void)?
 
-    private let queue = DispatchQueue(label: "com.islet.mediaremote")
+    private let queue = DispatchQueue(label: "com.perch.mediaremote")
     private var process: Process?
     private var buffer = Data()
     private var payload: [String: Any] = [:]

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build Islet as a minimal .app bundle, sign it with the stable Apple Development
+# Build Perch as a minimal .app bundle, sign it with the stable Apple Development
 # identity, and launch it via LaunchServices. Hard-won rules baked in:
 #
 # 1. `open` an .app — the process is its own TCC "responsible process", so
@@ -14,12 +14,12 @@ cd "$(dirname "$0")/.."
 
 swift build
 
-APP="$HOME/Applications/Islet.app"
-BIN=.build/debug/Islet
+APP="$HOME/Applications/Perch.app"
+BIN=.build/debug/Perch
 
-osascript -e 'tell application "Islet" to quit' 2>/dev/null || true
-pkill -x Islet 2>/dev/null || true
-launchctl remove com.islet.poc 2>/dev/null || true
+osascript -e 'tell application "Perch" to quit' 2>/dev/null || true
+pkill -x Perch 2>/dev/null || true
+launchctl remove com.perch.app 2>/dev/null || true
 sleep 0.5
 
 # Vendored MediaRemote adapter (universal now-playing): compile the framework
@@ -38,8 +38,9 @@ if [ ! -f "$MRA_OUT/MediaRemoteAdapter" ] || \
 fi
 
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp Sources/Islet/Resources/Info.plist "$APP/Contents/Info.plist"
-cp "$BIN" "$APP/Contents/MacOS/Islet"
+cp Sources/Perch/Resources/Info.plist "$APP/Contents/Info.plist"
+cp "$BIN" "$APP/Contents/MacOS/Perch"
+cp assets/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 cp "$VENDOR/bin/mediaremote-adapter.pl" "$APP/Contents/Resources/"
 cp "$VENDOR/LICENSE" "$APP/Contents/Resources/mediaremote-adapter-LICENSE"
 rm -rf "$APP/Contents/Resources/MediaRemoteAdapter.framework"
@@ -54,4 +55,4 @@ else
 fi
 
 open "$APP"
-echo "Islet running from $APP"
+echo "Perch running from $APP"

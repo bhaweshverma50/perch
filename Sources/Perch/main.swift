@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Islet — a proof-of-concept Dynamic-Island-style notch companion for macOS.
+/// Perch — a proof-of-concept Dynamic-Island-style notch companion for macOS.
 /// Hover the notch (or the synthetic pill on notchless displays) to expand.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -20,13 +20,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func makeStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = NSImage(systemSymbolName: "capsule.fill",
-                                     accessibilityDescription: "Islet")
+                                     accessibilityDescription: "Perch")
         let menu = NSMenu()
         let toggle = NSMenuItem(title: "Toggle Island", action: #selector(toggleIsland), keyEquivalent: "t")
         toggle.target = self
         menu.addItem(toggle)
         menu.addItem(.separator())
-        let quit = NSMenuItem(title: "Quit Islet", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let quit = NSMenuItem(title: "Quit Perch", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         menu.addItem(quit)
         item.menu = menu
         statusItem = item

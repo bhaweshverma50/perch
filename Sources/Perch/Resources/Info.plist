@@ -3,22 +3,24 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleIdentifier</key>
-	<string>com.islet.poc</string>
+	<string>com.perch.app</string>
 	<key>CFBundleName</key>
-	<string>Islet</string>
+	<string>Perch</string>
 	<key>CFBundleExecutable</key>
-	<string>Islet</string>
+	<string>Perch</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.2.0</string>
+	<string>0.3.0</string>
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSCalendarsFullAccessUsageDescription</key>
-	<string>Islet shows your upcoming events in the Today module of the island.</string>
+	<string>Perch shows your upcoming events in the Today module of the island.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Islet's Cam module shows a quick webcam mirror inside the island.</string>
+	<string>Perch's Cam module shows a quick webcam mirror inside the island.</string>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Islet controls Music or Spotify playback from the island's Media module.</string>
+	<string>Perch controls Music or Spotify playback from the island's Media module.</string>
 </dict>
 </plist>
