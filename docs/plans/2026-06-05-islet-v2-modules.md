@@ -1,8 +1,8 @@
-# Islet v2 Modules Implementation Plan
+# Perch v2 Modules Implementation Plan
 
 > **For Claude:** REQUIRED SUB-SKILL: Use superpowers:executing-plans (or subagent-driven-development in-session) to implement this plan task-by-task.
 
-**Goal:** Grow the Islet POC into a competitive notch companion: calendar peek, AirDrop send, Shortcuts launcher, webcam mirror (Phase 1); collapsed-notch now-playing wings, HUD pills, swipe gestures (Phase 2); MediaRemote + lock-screen research spikes (Phase 3).
+**Goal:** Grow the Perch POC into a competitive notch companion: calendar peek, AirDrop send, Shortcuts launcher, webcam mirror (Phase 1); collapsed-notch now-playing wings, HUD pills, swipe gestures (Phase 2); MediaRemote + lock-screen research spikes (Phase 3).
 
 **Architecture:** Same shape as today — pure logic structs/models (unit-tested, AppKit-free) + thin SwiftUI module views in the island, wired through `IslandState`. Every feature that talks to a system service gets a model with an injectable seam so tests never touch TCC-gated APIs. Tab row goes icon-only to fit 8 modules.
 
@@ -19,20 +19,20 @@
 EventKit and AVFoundation **abort the process** if the binary has no usage strings. A bare SPM executable has no Info.plist — embed one in the `__TEXT,__info_plist` section.
 
 **Files:**
-- Create: `Sources/Islet/Resources/Info.plist` (CFBundleIdentifier `com.islet.poc`, NSCalendarsFullAccessUsageDescription, NSCameraUsageDescription, NSAppleEventsUsageDescription)
+- Create: `Sources/Perch/Resources/Info.plist` (CFBundleIdentifier `com.perch.poc`, NSCalendarsFullAccessUsageDescription, NSCameraUsageDescription, NSAppleEventsUsageDescription)
 - Modify: `Package.swift` — executable target gains:
   ```swift
   linkerSettings: [.unsafeFlags([
       "-Xlinker", "-sectcreate",
       "-Xlinker", "__TEXT",
       "-Xlinker", "__info_plist",
-      "-Xlinker", "Sources/Islet/Resources/Info.plist",
+      "-Xlinker", "Sources/Perch/Resources/Info.plist",
   ])]
   ```
 
 **Steps:**
 1. Write plist + Package.swift change.
-2. `swift build` then verify: `otool -s __TEXT __info_plist .build/debug/Islet | head -3` shows the section; `launchctl plist __TEXT,__info_plist .build/debug/Islet | grep -A1 Camera` echoes the usage string.
+2. `swift build` then verify: `otool -s __TEXT __info_plist .build/debug/Perch | head -3` shows the section; `launchctl plist __TEXT,__info_plist .build/debug/Perch | grep -A1 Camera` echoes the usage string.
 3. Run app, confirm island still appears (smoke).
 4. Commit: `build: embed Info.plist (usage strings) into the bare executable`.
 
@@ -41,7 +41,7 @@ EventKit and AVFoundation **abort the process** if the binary has no usage strin
 8 modules won't fit with labels (580pt island).
 
 **Files:**
-- Modify: `Sources/Islet/Views/ExpandedContent.swift` (`TabChip`)
+- Modify: `Sources/Perch/Views/ExpandedContent.swift` (`TabChip`)
 
 **Steps:**
 1. `TabChip`: icon-only (`labelStyle(.iconOnly)`, 13pt), active chip keeps its title (`Label` full) — matches Dynamic Island affordance; add `.help(tab.title)`.
@@ -55,10 +55,10 @@ EventKit and AVFoundation **abort the process** if the binary has no usage strin
 ### Task 1.1: Today module (calendar peek)
 
 **Files:**
-- Create: `Sources/Islet/TodayModel.swift`
+- Create: `Sources/Perch/TodayModel.swift`
 - Modify: `IslandState.swift` (tab case `today`, icon `calendar`; `let today = TodayModel()`)
 - Modify: `Views/ExpandedContent.swift` (switch case), `Views/Modules.swift` (`TodayView`)
-- Test: `Tests/IsletTests/IsletTests.swift`
+- Test: `Tests/PerchTests/PerchTests.swift`
 
 **Design:** `TodayModel` wraps `EKEventStore` behind a seam:
 
@@ -96,7 +96,7 @@ struct TodayEvent: Equatable { let title: String; let start: Date; let end: Date
 ### Task 1.3: Do module (Shortcuts launcher)
 
 **Files:**
-- Create: `Sources/Islet/ShortcutsModel.swift`
+- Create: `Sources/Perch/ShortcutsModel.swift`
 - Modify: `IslandState.swift` (tab `shortcuts`, icon `bolt.circle`), `ExpandedContent.swift`, `Modules.swift` (`DoView`)
 - Test: parsing
 
@@ -112,7 +112,7 @@ struct TodayEvent: Equatable { let title: String; let start: Date; let end: Date
 ### Task 1.4: Cam module (webcam mirror)
 
 **Files:**
-- Create: `Sources/Islet/Views/CamView.swift` (incl. `CameraPreview: NSViewRepresentable` wrapping `AVCaptureVideoPreviewLayer`)
+- Create: `Sources/Perch/Views/CamView.swift` (incl. `CameraPreview: NSViewRepresentable` wrapping `AVCaptureVideoPreviewLayer`)
 - Modify: `IslandState.swift` (tab `cam`, icon `web.camera`), `ExpandedContent.swift`
 
 **Design:** `AVCaptureSession` (`.medium` preset) built lazily on tab-appear, torn down on disappear/collapse — never keep the camera (and its green dot) running while hidden. Mirrored (`isVideoMirrored = true`), rounded-rect clipped.
@@ -140,14 +140,14 @@ The flagship look: artwork thumb left of the notch + animated EQ bars right of i
 
 **Steps:** geometry test RED→GREEN → MediaBridge artwork + gated polling → collapsed overlay UI → spurious-mouseExited re-check (panel now resizes on play/pause — the existing pointer guard must keep passing) → live verify with Music playing (screenshot collapsed wings, hover-expand still works) → commit.
 
-**Risk:** wing area click-honesty — the wings ARE interactive (they're ours), but keep them inside `collapsedRect(wings:)` only while media plays so idle Islet stays notch-exact.
+**Risk:** wing area click-honesty — the wings ARE interactive (they're ours), but keep them inside `collapsedRect(wings:)` only while media plays so idle Perch stays notch-exact.
 
 ### Task 2.2: HUD pills (volume/brightness in the notch)
 
 **v1 scope: show our pill alongside the system HUD** (suppression = killing OSDUIHelper, out of scope).
 
 **Files:**
-- Create: `Sources/Islet/HUDMonitor.swift` — CoreAudio default-output volume listener (`AudioObjectAddPropertyListenerBlock` on `kAudioDevicePropertyVolumeScalar` / mute) and brightness poll (1s, `DisplayServicesGetBrightness` via dlopen, fallback: skip brightness)
+- Create: `Sources/Perch/HUDMonitor.swift` — CoreAudio default-output volume listener (`AudioObjectAddPropertyListenerBlock` on `kAudioDevicePropertyVolumeScalar` / mute) and brightness poll (1s, `DisplayServicesGetBrightness` via dlopen, fallback: skip brightness)
 - Modify: `IslandRootView.swift` — transient collapsed overlay: icon + level bar in the lip area (reuses glow plumbing: `glowRect` while HUD visible, auto-hide after 1.2s)
 - Test: HUD state machine (show on change, coalesce rapid changes, auto-hide timing with injectable clock)
 

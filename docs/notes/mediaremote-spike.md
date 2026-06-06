@@ -37,7 +37,7 @@ clang -dynamiclib -fobjc-arc -I include -I src \
 ## Integration sketch
 
 1. Bundle `mediaremote-adapter.pl` + the compiled `MediaRemoteAdapter.framework`
-   into `Islet.app/Contents/Resources/` (build step in scripts/run.sh).
+   into `Perch.app/Contents/Resources/` (build step in scripts/run.sh).
 2. `MediaSource` protocol; `MediaRemoteSource` spawns the perl `stream` process
    at launch, parses JSON lines off-main, publishes through the existing
    MediaBridge surface (title/artist/artwork/isPlaying/position/duration).

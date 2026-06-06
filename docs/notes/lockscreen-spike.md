@@ -12,7 +12,7 @@ Three borderless `NSPanel`s, each with `canBecomeVisibleWithoutLogin = true` and
 |---|---|---|
 | A | `CGShieldingWindowLevel()` (2147483628) | **YES** |
 | B | `.screenSaverWindow + 1` | no |
-| C | `.statusWindow` (Islet's normal level, control) | no |
+| C | `.statusWindow` (Perch's normal level, control) | no |
 
 So the recipe is exactly two lines of public API:
 

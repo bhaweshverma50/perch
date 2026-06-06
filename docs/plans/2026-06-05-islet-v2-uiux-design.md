@@ -1,8 +1,8 @@
-# Islet v2 — UI/UX Design Specification
+# Perch v2 — UI/UX Design Specification
 
 > Research-driven redesign: Dynamic-Island state machine, content-hugging adaptive sizing,
 > icon-rail navigation, live collapsed surfaces. Supersedes the v1 fixed 580×230 panel and
-> the labeled tab-chip row. The functional plan in `2026-06-05-islet-v2-modules.md` still
+> the labeled tab-chip row. The functional plan in `2026-06-05-perch-v2-modules.md` still
 > defines WHAT each module does; this doc defines HOW everything looks, sizes, and moves.
 
 **Research basis** (reference captures in /tmp during the session, re-fetchable):
@@ -198,7 +198,7 @@ shadow: black .35, r18, y8
 
 ---
 
-## Impact on the modules plan (`2026-06-05-islet-v2-modules.md`)
+## Impact on the modules plan (`2026-06-05-perch-v2-modules.md`)
 
 1. **Task 0.2 (icon-only chips) is superseded** by the rail (§3) — bigger task, do it as "Task 0.2': island state machine + hull shape + rail" before Phase 1 modules.
 2. **Focus tab removal** folds into Task 1.1 (Today) — Today gains the "Start Focus" button and the session live surface.
