@@ -350,4 +350,24 @@ final class ClipboardHistory: ObservableObject {
         try? context.save()
         rebuildItems()
     }
+
+    // MARK: - Pin / delete (W3-c UI affordances)
+
+    /// Flip an item's pinned flag. Pinned entries are already exempt from
+    /// capacity-pruning by the store, so this both protects the clip and floats it
+    /// to the top of the projected list.
+    func togglePin(_ item: ClipItem) {
+        guard let entry = entry(for: item.id) else { return }
+        entry.pinned.toggle()
+        try? context.save()
+        rebuildItems()
+    }
+
+    /// Remove an item from history for good.
+    func delete(_ item: ClipItem) {
+        guard let entry = entry(for: item.id) else { return }
+        context.delete(entry)
+        try? context.save()
+        rebuildItems()
+    }
 }
