@@ -319,7 +319,8 @@ struct ClipboardView: View {
                                     if copiedID == clip.id { copiedID = nil }
                                 }
                             } label: {
-                                HStack {
+                                HStack(spacing: 6) {
+                                    ClipLeading(kind: clip.kind)
                                     Text(clip.preview)
                                         .font(Island.caption)
                                         .lineLimit(1)
@@ -341,6 +342,30 @@ struct ClipboardView: View {
                     }
                 }
             }
+        }
+    }
+}
+
+/// Per-row leading glyph for a clip: a small thumbnail for images, a file icon for
+/// files, nothing for plain text. (The full grid / search / pin UI is W3-c.)
+private struct ClipLeading: View {
+    let kind: ClipItem.Kind
+
+    var body: some View {
+        switch kind {
+        case .text:
+            EmptyView()
+        case let .image(nsImage):
+            Image(nsImage: nsImage)
+                .resizable()
+                .aspectRatio(contentMode: .fill)
+                .frame(width: 28, height: 28)
+                .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+        case let .file(url):
+            Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
+                .resizable()
+                .aspectRatio(contentMode: .fit)
+                .frame(width: 22, height: 22)
         }
     }
 }
