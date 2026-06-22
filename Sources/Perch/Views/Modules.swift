@@ -295,77 +295,241 @@ private struct BarChip: View {
 
 // MARK: - Clipboard history
 
+/// A searchable, image-aware clipboard surface: a compact search field pinned at the
+/// top, then a scrollable list of rounded rows — each with a leading visual (image
+/// thumbnail / QuickLook file thumb / tinted text chip), the title, a relative
+/// timestamp, and pin/delete actions revealed on hover. Pinned rows float first.
 struct ClipboardView: View {
     @ObservedObject var history: ClipboardHistory
     @EnvironmentObject var state: IslandState
+    @State private var query: String = ""
     @State private var copiedID: UUID?
 
+    /// Pinned first, then newest-first. `items` already arrives newest-first from the
+    /// store, so a stable partition is all the pin sort needs.
+    private var filtered: [ClipItem] {
+        let base = history.items
+        let matched = query.isEmpty
+            ? base
+            : base.filter { $0.title.localizedCaseInsensitiveContains(query) }
+        return matched.sorted { a, b in
+            if a.pinned != b.pinned { return a.pinned }   // pinned float up
+            return a.date > b.date                        // then newest first
+        }
+    }
+
     var body: some View {
-        let clips = history.items
-        return Group {
-            if !state.settings.clipboardEnabled {
-                EmptyHint(symbol: "doc.on.clipboard",
-                          text: "Clipboard history is off — enable it in Settings")
-            } else if clips.isEmpty {
-                EmptyHint(symbol: "doc.on.clipboard", text: "Copy some text — it shows up here")
-            } else {
-                ScrollView(showsIndicators: false) {
-                    VStack(spacing: 4) {
-                        ForEach(clips) { clip in
-                            Button {
-                                history.copyBack(clip)
-                                copiedID = clip.id
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-                                    if copiedID == clip.id { copiedID = nil }
-                                }
-                            } label: {
-                                HStack(spacing: 6) {
-                                    ClipLeading(kind: clip.kind)
-                                    Text(clip.preview)
-                                        .font(Island.caption)
-                                        .lineLimit(1)
-                                        .foregroundStyle(.white.opacity(0.85))
-                                    Spacer()
-                                    if copiedID == clip.id {
-                                        Text("copied")
-                                            .font(Island.micro)
-                                            .foregroundStyle(.green)
-                                            .transition(.opacity)
-                                    }
-                                }
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 5)
+        if !state.settings.clipboardEnabled {
+            EmptyHint(symbol: "doc.on.clipboard",
+                      text: "Clipboard history is off — enable it in Settings")
+        } else if history.items.isEmpty {
+            EmptyHint(symbol: "doc.on.clipboard", text: "Copy some text — it shows up here")
+        } else {
+            VStack(spacing: 7) {
+                ClipSearchField(query: $query)
+                let rows = filtered
+                if rows.isEmpty {
+                    EmptyHint(symbol: "magnifyingglass", text: "No clips match “\(query)”")
+                } else {
+                    ScrollView(showsIndicators: false) {
+                        VStack(spacing: 4) {
+                            ForEach(rows) { clip in
+                                ClipRow(item: clip,
+                                        copied: copiedID == clip.id,
+                                        onCopy: { copyBack(clip) },
+                                        onTogglePin: { history.togglePin(clip) },
+                                        onDelete: { history.delete(clip) })
                             }
-                            .buttonStyle(IslandChipStyle(shape: AnyShape(RoundedRectangle(cornerRadius: 6, style: .continuous))))
-                            .animation(.easeOut(duration: 0.15), value: copiedID)
                         }
+                        .padding(.bottom, 1)   // last row's hover scale isn't clipped
                     }
                 }
             }
+            .animation(.easeOut(duration: 0.18), value: copiedID)
+        }
+    }
+
+    private func copyBack(_ clip: ClipItem) {
+        history.copyBack(clip)
+        copiedID = clip.id
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+            if copiedID == clip.id { copiedID = nil }
         }
     }
 }
 
-/// Per-row leading glyph for a clip: a small thumbnail for images, a file icon for
-/// files, nothing for plain text. (The full grid / search / pin UI is W3-c.)
+/// Compact, on-brand search affordance — a glyph + borderless field on the island
+/// surface chip, no AppKit focus ring.
+private struct ClipSearchField: View {
+    @Binding var query: String
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(Island.tertiary)
+            TextField("Search clips", text: $query)
+                .textFieldStyle(.plain)
+                .font(Island.caption)
+                .foregroundStyle(Island.primary)
+            if !query.isEmpty {
+                Button { query = "" } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Island.tertiary)
+                }
+                .buttonStyle(IslandIconStyle())
+                .accessibilityLabel(Text("Clear search"))
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(Island.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+}
+
+/// One clipboard row: leading visual, title + relative time, and pin/delete actions
+/// that fade in on hover. Tapping the row copies the clip back.
+private struct ClipRow: View {
+    let item: ClipItem
+    let copied: Bool
+    let onCopy: () -> Void
+    let onTogglePin: () -> Void
+    let onDelete: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: onCopy) {
+            HStack(spacing: 9) {
+                ClipLeading(kind: item.kind)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(item.title.isEmpty ? "Empty" : item.title)
+                        .font(Island.caption)
+                        .foregroundStyle(Island.primary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                    Text(item.date.formatted(.relative(presentation: .numeric)))
+                        .font(Island.micro)
+                        .fontWeight(.regular)
+                        .foregroundStyle(Island.tertiary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                if copied {
+                    Text("copied")
+                        .font(Island.micro)
+                        .foregroundStyle(Island.camera)
+                        .transition(.opacity)
+                } else if hovering {
+                    HStack(spacing: 2) {
+                        ClipRowAction(symbol: item.pinned ? "pin.fill" : "pin",
+                                      tint: item.pinned ? Island.focus : Island.secondary,
+                                      label: item.pinned ? "Unpin" : "Pin",
+                                      action: onTogglePin)
+                        ClipRowAction(symbol: "trash", tint: Island.secondary,
+                                      label: "Delete", action: onDelete)
+                    }
+                    .transition(.opacity)
+                } else if item.pinned {
+                    // At rest a pinned row still advertises its state.
+                    Image(systemName: "pin.fill")
+                        .font(.system(size: 9))
+                        .foregroundStyle(Island.focus)
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        }
+        .buttonStyle(IslandChipStyle(shape: AnyShape(RoundedRectangle(cornerRadius: 9, style: .continuous))))
+        .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.12), value: hovering)
+        .accessibilityLabel(Text(item.title.isEmpty ? "Empty clip" : item.title))
+        .accessibilityHint(Text("Copies back to the clipboard"))
+    }
+}
+
+/// Small borderless icon button for a row's hover actions (no shared HoverButton yet).
+private struct ClipRowAction: View {
+    let symbol: String
+    let tint: Color
+    let label: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(tint)
+                .frame(width: 22, height: 22)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(IslandIconStyle())
+        .help(label)
+        .accessibilityLabel(Text(label))
+    }
+}
+
+/// Per-row leading visual: image data renders directly, files render their QuickLook
+/// thumbnail (async, placeholder while loading), text gets a tinted glyph chip.
 private struct ClipLeading: View {
     let kind: ClipItem.Kind
+    private static let side: CGFloat = 30
 
     var body: some View {
         switch kind {
         case .text:
-            EmptyView()
+            ZStack {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Island.surfaceHover)
+                Image(systemName: "text.alignleft")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Island.secondary)
+            }
+            .frame(width: Self.side, height: Self.side)
         case let .image(nsImage):
             Image(nsImage: nsImage)
                 .resizable()
                 .aspectRatio(contentMode: .fill)
-                .frame(width: 28, height: 28)
-                .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                .frame(width: Self.side, height: Self.side)
+                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         case let .file(url):
-            Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
-                .resizable()
-                .aspectRatio(contentMode: .fit)
-                .frame(width: 22, height: 22)
+            FileThumb(url: url, side: Self.side)
+        }
+    }
+}
+
+/// QuickLook thumbnail for a file clip. Loads once per (url, size) via the shared
+/// caching actor in a `.task(id:)` and holds the result in `@State`, so re-renders
+/// don't re-request and the actor's cache absorbs repeat rows. Shows a `doc` glyph
+/// until the thumb resolves; falls back to it permanently if QuickLook returns nil.
+private struct FileThumb: View {
+    let url: URL
+    let side: CGFloat
+    @State private var thumb: NSImage?
+
+    var body: some View {
+        Group {
+            if let thumb {
+                Image(nsImage: thumb)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+            } else {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(Island.surfaceHover)
+                    Image(systemName: "doc")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Island.secondary)
+                }
+            }
+        }
+        .frame(width: side, height: side)
+        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .task(id: url) {
+            let scale = NSScreen.main?.backingScaleFactor ?? 2
+            thumb = await ThumbnailService.shared.thumbnail(
+                for: url, size: CGSize(width: side * scale, height: side * scale))
         }
     }
 }
