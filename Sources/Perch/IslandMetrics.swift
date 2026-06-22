@@ -55,9 +55,10 @@ struct IslandMetrics {
         case .compact:
             // With media: wings flanking the notch + the under-notch line. Woken by
             // a transient pill alone (volume, charge): just enough for the pill —
-            // an empty 360pt slab read as a glitch. Height floors at 48 so the
-            // 47pt content never clips on shallow synthetic pills.
-            let height = max(notch.height + 18, 48)
+            // an empty 360pt slab read as a glitch. The under-notch slot now hosts a
+            // two-line volume/brightness pill, so the hull floors taller (~58) than the
+            // old single-line layout to keep the full-width bar from clipping.
+            let height = max(notch.height + 26, 58)
             let width = mediaActive ? max(360, notch.width + 120) : notch.width + 24
             return CGSize(width: width, height: height)
         case .expanded:

@@ -54,6 +54,8 @@ struct CompactNowPlaying: View {
             .padding(.horizontal, 12)
 
             // Under-notch line, single slot: transient pill > now-playing marquee.
+            // Tall enough for the two-line volume/brightness pill; the marquee centers
+            // within it.
             ZStack {
                 if mediaPresent {
                     MarqueeText(text: marqueeText)
@@ -67,7 +69,7 @@ struct CompactNowPlaying: View {
                             .animation(Motion.pillIn))
                 }
             }
-            .frame(height: 16)
+            .frame(height: 26)
             .animation(Motion.pillOut, value: hud.event)
             .animation(Motion.pillOut, value: brightness.event)
             .animation(Motion.pillOut, value: power.event)
@@ -89,40 +91,42 @@ struct CompactNowPlaying: View {
     }
 }
 
-/// Volume pill: speaker icon + level track, plus the output device's transport icon
-/// and name so the user knows WHICH device they're adjusting (boring.notch doesn't
-/// show this — Perch does). Centered under the notch for 1.6s per change.
+/// Volume pill: a two-line capsule — glyph + output-device name on top (so the user
+/// knows WHICH device they're adjusting; boring.notch doesn't show this, Perch does),
+/// then a FULL-WIDTH level track below. Centered under the notch for 1.6s per change.
 struct HUDPill: View {
     let event: HUDEvent
     var device: HUDDevice?
 
+    /// Fixed width so the bar reads as a true full-width track regardless of the
+    /// device name's length.
+    private static let pillWidth: CGFloat = 158
+
     var body: some View {
-        HStack(spacing: 7) {
-            Image(systemName: speakerSymbol)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Island.primary)
-                .frame(width: 15)
-            ZStack(alignment: .leading) {
-                Capsule().fill(.white.opacity(0.14))
-                Capsule().fill(Island.primary)
-                    .frame(width: 54 * CGFloat(event.muted ? 0 : event.level))
-                    .animation(.easeOut(duration: 0.12), value: event.level)
-            }
-            .frame(width: 54, height: 4)
-            if let device {
-                HStack(spacing: 4) {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 5) {
+                Image(systemName: speakerSymbol)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Island.primary)
+                if let device {
                     Image(systemName: device.icon)
                         .font(.system(size: 9, weight: .semibold))
-                    Text(device.name)
-                        .font(Island.micro)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
+                        .foregroundStyle(Island.secondary)
                 }
-                .foregroundStyle(Island.secondary)
-                .frame(maxWidth: 92, alignment: .leading)
+                Text(device?.name ?? "Volume")
+                    .font(Island.micro)
+                    .foregroundStyle(Island.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: 4)
+                Text("\(Int((event.muted ? 0 : event.level) * 100))%")
+                    .font(Island.micro)
+                    .foregroundStyle(Island.tertiary)
             }
+            LevelTrack(fraction: event.muted ? 0 : CGFloat(event.level), width: Self.pillWidth)
         }
-        .frame(height: 16)
+        .frame(width: Self.pillWidth, alignment: .leading)
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(accessibilityText))
     }
 
@@ -140,27 +144,51 @@ struct HUDPill: View {
     }
 }
 
-/// Brightness pill: sun icon + level track, visually identical to the volume pill
-/// (same icon-then-track layout) so the two read as one family under the notch.
+/// Brightness pill: structurally parallel to the volume pill (glyph + label on top,
+/// FULL-WIDTH level track below) so the two read as one family under the notch.
 struct BrightnessPill: View {
     let level: Float
 
+    private static let pillWidth: CGFloat = 158
+
     var body: some View {
-        HStack(spacing: 7) {
-            Image(systemName: level < 0.34 ? "sun.min" : "sun.max")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Island.primary)
-                .frame(width: 15)
-            ZStack(alignment: .leading) {
-                Capsule().fill(.white.opacity(0.14))
-                Capsule().fill(Island.primary)
-                    .frame(width: 54 * CGFloat(level))
-                    .animation(.easeOut(duration: 0.12), value: level)
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 5) {
+                Image(systemName: level < 0.34 ? "sun.min" : "sun.max")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Island.primary)
+                Text("Brightness")
+                    .font(Island.micro)
+                    .foregroundStyle(Island.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: 4)
+                Text("\(Int(level * 100))%")
+                    .font(Island.micro)
+                    .foregroundStyle(Island.tertiary)
             }
-            .frame(width: 54, height: 4)
+            LevelTrack(fraction: CGFloat(level), width: Self.pillWidth)
         }
-        .frame(height: 16)
+        .frame(width: Self.pillWidth, alignment: .leading)
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("Brightness \(Int(level * 100)) percent"))
+    }
+}
+
+/// Shared full-width level track for the volume/brightness pills: a faint capsule
+/// background with a primary-tinted fill at `width × fraction`.
+private struct LevelTrack: View {
+    let fraction: CGFloat
+    let width: CGFloat
+
+    var body: some View {
+        ZStack(alignment: .leading) {
+            Capsule().fill(.white.opacity(0.14))
+            Capsule().fill(Island.primary)
+                .frame(width: width * min(1, max(0, fraction)))
+                .animation(.easeOut(duration: 0.12), value: fraction)
+        }
+        .frame(width: width, height: 4)
     }
 }
 
