@@ -99,7 +99,7 @@ final class IslandMetricsTests: XCTestCase {
         // arithmetic.
         let geo = NotchGeometry(screen: CGRect(x: 0, y: 0, width: 1512, height: 982),
                                 notchWidth: 185, notchHeight: 32, isSynthetic: false)
-        let iconsPerFlank = CGFloat((IslandTab.railTabs.count + 1) / 2)
+        let iconsPerFlank = CGFloat((AppSettings.railOrder.count + 1) / 2)
         let flank = iconsPerFlank * 28 + (iconsPerFlank - 1) * 6
         let railMinimum = geo.contentDeadZoneWidth + 2 * IslandMetrics.outerPadH + 2 * flank
         XCTAssertLessThanOrEqual(railMinimum, IslandMetrics.railFloor,
@@ -124,8 +124,13 @@ final class IslandMetricsTests: XCTestCase {
         XCTAssertEqual(r.midX, 756, accuracy: 0.5)
         XCTAssertEqual(r.maxY, 982, accuracy: 0.5)
         XCTAssertEqual(r.size, CGSize(width: 360, height: 124))
-        // The pre-grow rect fits the biggest module.
-        XCTAssertEqual(geo.maxPanelRect.size, IslandMetrics.maxHull)
+        // The pre-grow rect fits the biggest module plus the overshoot/shadow
+        // gutter on the sides and bottom (top stays fused to the bezel).
+        XCTAssertEqual(geo.maxPanelRect.width,
+                       IslandMetrics.maxHull.width + 2 * NotchGeometry.panelGutter)
+        XCTAssertEqual(geo.maxPanelRect.height,
+                       IslandMetrics.maxHull.height + NotchGeometry.panelGutter)
+        XCTAssertEqual(geo.maxPanelRect.maxY, 982, accuracy: 0.5, "top edge stays at the bezel")
     }
 
     func testRestingPhasePriority() {
@@ -138,8 +143,37 @@ final class IslandMetricsTests: XCTestCase {
     }
 
     func testRailExcludesBar() {
-        XCTAssertFalse(IslandTab.railTabs.contains(.bar), "Bar is a right-click surface, not a rail tab")
-        XCTAssertEqual(IslandTab.railTabs.count, 6)
+        XCTAssertFalse(AppSettings.railOrder.contains(.bar), "Bar is a right-click surface, not a rail tab")
+        XCTAssertEqual(AppSettings.railOrder.count, 6)
+        XCTAssertEqual(AppSettings.defaultTabs, [.media, .shelf, .clipboard, .today],
+                       "default rail is decluttered — Cam and Do are opt-in")
+    }
+
+    func testRestingPhaseNewSignals() {
+        XCTAssertEqual(IslandState.resting(chargeActive: true, mediaPlaying: false, focusActive: false),
+                       .compact, "a charge pill wakes the compact hull")
+        XCTAssertEqual(IslandState.resting(mediaPlaying: false, focusActive: false, avActive: true),
+                       .minimal, "mic/cam in use peeks out as a minimal dot")
+        XCTAssertEqual(IslandState.resting(hudActive: true, mediaPlaying: false, focusActive: false,
+                                           avActive: true),
+                       .compact, "transient pills outrank background dots")
+    }
+
+    func testCompactHullHugsWithoutMedia() {
+        let m = IslandMetrics(notch: CGSize(width: 185, height: 32))
+        let withMedia = m.hullSize(phase: .compact, tab: .media, mediaActive: true)
+        let pillOnly = m.hullSize(phase: .compact, tab: .media, mediaActive: false)
+        XCTAssertEqual(withMedia.width, 360)
+        XCTAssertLessThan(pillOnly.width, 250, "a HUD-only wake must not be an empty 360pt slab")
+        XCTAssertGreaterThanOrEqual(pillOnly.height, 48, "compact content (47pt) must never clip")
+    }
+
+    func testExpandedHullsHugEmptyStates() {
+        let m = IslandMetrics(notch: CGSize(width: 185, height: 32))
+        XCTAssertLessThan(m.hullSize(phase: .expanded, tab: .clipboard, clipsEmpty: true).height,
+                          m.hullSize(phase: .expanded, tab: .clipboard, clipsEmpty: false).height)
+        XCTAssertLessThan(m.hullSize(phase: .expanded, tab: .today, todayCount: 0).height,
+                          m.hullSize(phase: .expanded, tab: .today, todayCount: 4).height)
     }
 }
 
@@ -332,8 +366,10 @@ final class PomodoroModelTests: XCTestCase {
 
         fakeNow = fakeNow.addingTimeInterval(30)   // past the end
         m.tick()
-        XCTAssertEqual(m.remaining, 0)
         XCTAssertFalse(m.isRunning, "completion stops the run")
+        XCTAssertEqual(m.remaining, m.length,
+                       "completion resets fully — isActive must go false or the island wedges in minimal")
+        XCTAssertFalse(m.isActive)
     }
 
     func testPausePreservesRemainingAndResetRestoresLength() {
@@ -376,5 +412,56 @@ final class ClipboardHistoryTests: XCTestCase {
         XCTAssertEqual(h.items.first?.preview, "line one ⏎ line two")
         h.record(String(repeating: "x", count: 200))
         XCTAssertEqual(h.items.first!.preview.count, 91)   // 90 + ellipsis
+    }
+}
+
+final class ClipboardPrivacyTests: XCTestCase {
+    func testConcealedAndTransientTypesAreNeverRecorded() {
+        XCTAssertFalse(ClipboardHistory.shouldRecord(
+            types: ["public.utf8-plain-text", "org.nspasteboard.ConcealedType"]),
+            "password-manager copies must not appear under the notch")
+        XCTAssertFalse(ClipboardHistory.shouldRecord(
+            types: ["public.utf8-plain-text", "org.nspasteboard.TransientType"]))
+        XCTAssertTrue(ClipboardHistory.shouldRecord(types: ["public.utf8-plain-text"]))
+        XCTAssertTrue(ClipboardHistory.shouldRecord(types: []))
+    }
+}
+
+final class PomodoroCompletionTests: XCTestCase {
+    func testNaturalCompletionFullyResets() {
+        var now = Date(timeIntervalSinceReferenceDate: 0)
+        let p = PomodoroModel(length: 60) { now }
+        p.start()
+        XCTAssertTrue(p.isActive)
+
+        now = now.addingTimeInterval(61)
+        p.tick()
+        XCTAssertFalse(p.isRunning)
+        XCTAssertFalse(p.isActive, "a finished session must not wedge the island in minimal")
+        XCTAssertEqual(p.remaining, p.length)
+    }
+
+    func testPauseKeepsSessionActive() {
+        var now = Date(timeIntervalSinceReferenceDate: 0)
+        let p = PomodoroModel(length: 60) { now }
+        p.start()
+        now = now.addingTimeInterval(10)
+        p.pause()
+        XCTAssertTrue(p.isActive, "a paused session is still a background activity")
+        XCTAssertEqual(p.remaining, 50, accuracy: 0.5)
+    }
+}
+
+final class DescriptorHexTests: XCTestCase {
+    func testDecodesRawDataDescriptor() {
+        let payload = "«data tdta48656C6C6F»"   // "Hello"
+        XCTAssertEqual(MediaBridge.decodeDescriptorHex(payload),
+                       Data("Hello".utf8))
+    }
+
+    func testRejectsMalformedDescriptors() {
+        XCTAssertNil(MediaBridge.decodeDescriptorHex("no descriptor here"))
+        XCTAssertNil(MediaBridge.decodeDescriptorHex("«data tdtaXYZ»"))
+        XCTAssertNil(MediaBridge.decodeDescriptorHex("«data tdta»"))
     }
 }

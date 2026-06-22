@@ -19,16 +19,8 @@ struct DoView: View {
     var body: some View {
         Group {
             if model.names.isEmpty {
-                VStack(spacing: 6) {
-                    Image(systemName: "wand.and.stars")
-                        .font(.system(size: 20))
-                        .foregroundStyle(.white.opacity(0.4))
-                    Text("No Shortcuts yet — create one in the Shortcuts app")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.white.opacity(0.5))
-                        .multilineTextAlignment(.center)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                EmptyHint(symbol: "wand.and.stars",
+                          text: "No Shortcuts yet — create one in the Shortcuts app")
             } else {
                 ScrollView(showsIndicators: false) {
                     LazyVGrid(columns: columns, spacing: 10) {
@@ -81,12 +73,11 @@ private struct ShortcutCapsule: View {
             .frame(maxWidth: .infinity)
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
-            .background(.white.opacity(0.07), in: Capsule())
-            .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(IslandChipStyle(shape: AnyShape(Capsule())))
         .disabled(isRunning)
         .help(name)
+        .accessibilityLabel(Text("Run shortcut \(name)"))
         .animation(.easeInOut(duration: 0.15), value: isRunning)
         .animation(.easeInOut(duration: 0.15), value: result)
     }

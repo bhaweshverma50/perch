@@ -54,9 +54,12 @@ final class PomodoroModel: ObservableObject {
         guard isRunning, let end = endDate else { return }
         remaining = max(0, end.timeIntervalSince(now()))
         if remaining == 0 {
+            // Natural completion resets fully — `isActive` must return false or
+            // the island wedges in its minimal glow forever after every session.
             isRunning = false
             timer = nil
             endDate = nil
+            remaining = length
         }
     }
 

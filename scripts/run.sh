@@ -12,10 +12,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-swift build
+# Release build, always: -Onone made every spring visibly hitch. Debug belongs in
+# `swift test`, not on screen.
+swift build -c release
 
 APP="$HOME/Applications/Perch.app"
-BIN=.build/debug/Perch
+BIN=.build/release/Perch
 
 osascript -e 'tell application "Perch" to quit' 2>/dev/null || true
 pkill -x Perch 2>/dev/null || true

@@ -6,10 +6,9 @@ enum IslandTab: String, CaseIterable, Identifiable {
     case shelf, media, clipboard, today, shortcuts, cam, bar
     var id: String { rawValue }
 
-    /// Rail order (spec §3.4). Bar is a right-click/long-press secondary surface,
-    /// not a tab — it mirrors the menu bar; it's a utility overlay, not a
-    /// destination. Focus (pomodoro) lives inside Today as a session row.
-    static let railTabs: [IslandTab] = [.media, .shelf, .clipboard, .today, .shortcuts, .cam]
+    /// Bar is a right-click/long-press secondary surface, not a tab — it mirrors
+    /// the menu bar; a utility overlay, not a destination. Focus (pomodoro) lives
+    /// inside Today as a session row. Rail membership comes from AppSettings.
     var icon: String {
         switch self {
         case .shelf: return "tray.full"
@@ -36,6 +35,11 @@ enum IslandTab: String, CaseIterable, Identifiable {
 
 /// Central observable state for the island: phase, active tab, and the models that
 /// must outlive any one SwiftUI view (shelf items, clipboard history, pomodoro).
+///
+/// Invalidation is SCOPED: this object republishes only what changes the HULL
+/// (phase, tab, counts that drive sizing). Continuous streams — the 1Hz media
+/// position, EQ time, HUD levels — are observed by the leaf views that draw them,
+/// so a position tick never re-renders the whole island.
 @MainActor
 final class IslandState: ObservableObject {
     @Published private(set) var phase: IslandPhase = .idle
@@ -44,6 +48,7 @@ final class IslandState: ObservableObject {
 
     var isExpanded: Bool { phase == .expanded }
 
+    let settings = AppSettings.shared
     let pomodoro = PomodoroModel()
     let clipboard = ClipboardHistory()
     let media = MediaBridge()
@@ -51,6 +56,11 @@ final class IslandState: ObservableObject {
     let today = TodayModel()
     let shortcuts = ShortcutsModel()
     let hud = HUDMonitor()
+    let power = PowerMonitor()
+    let avActivity = AVActivityMonitor()
+
+    /// Rail membership honors the user's module toggles.
+    var railTabs: [IslandTab] { settings.railTabs }
 
     /// Wired by the window controller: is the pointer REALLY inside the island hull?
     /// Resizing the panel rebuilds tracking areas, which fires a spurious mouseExited
@@ -67,81 +77,133 @@ final class IslandState: ObservableObject {
 
     private var collapseWork: DispatchWorkItem?
     private var dwellWork: DispatchWorkItem?
+    private var lingerWork: DispatchWorkItem?
+    /// Media-end linger (spec §1.1): wings hold for 3s after playback stops so
+    /// track gaps and quick pauses don't slam the island shut and reopen it.
+    private var lingerUntil: Date = .distantPast
     private var bag = Set<AnyCancellable>()
 
     init() {
         // Forwarded clicks must not land on our own floating panel.
         menuBar.collapseIsland = { [weak self] in self?.collapseNow() }
-        // A running focus session is a background activity → minimal phase.
-        pomodoro.objectWillChange
+
+        // Hull-relevant EDGES only (each sink re-derives the resting phase and/or
+        // re-publishes for hull sizing). Continuous values stay with leaf views.
+        pomodoro.$isRunning.removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.restingChanged() }
+            .store(in: &bag)
+        media.$isPlaying.removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] playing in self?.mediaPlayingChanged(playing) }
+            .store(in: &bag)
+        hud.$event.map { $0 != nil }.removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.restingChanged() }
+            .store(in: &bag)
+        power.$event.map { $0 != nil }.removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.restingChanged() }
+            .store(in: &bag)
+        avActivity.objectWillChange
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
-                DispatchQueue.main.async { self?.syncRestingPhase() }
+                DispatchQueue.main.async { self?.restingChanged() }
             }
             .store(in: &bag)
-        // Nested ObservableObjects don't propagate — but Bar item counts feed the
-        // hull size, so the island must re-lay-out when the menu-bar mirror refreshes.
-        // (today/shortcuts/clipboard are deliberately NOT forwarded: nothing outside
-        // their own views reads them — add a forward here if hull sizing ever does.)
+        // Counts that feed hull sizing (content-hugging heights/widths).
         menuBar.objectWillChange
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &bag)
-        // Music starting/stopping moves the island between idle/minimal and the
-        // compact now-playing wings.
-        media.objectWillChange
+        today.$events.map(\.count).removeDuplicates()
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                DispatchQueue.main.async {
-                    self?.syncRestingPhase()
-                    self?.objectWillChange.send()
-                }
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &bag)
+        clipboard.$items.map(\.isEmpty).removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &bag)
+        // Module toggles can remove the active tab out from under us.
+        settings.$enabledTabs
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] tabs in
+                guard let self, self.tab != .bar, !tabs.contains(self.tab) else { return }
+                self.tab = self.railTabs.first ?? .media
             }
             .store(in: &bag)
+
         media.startAmbientPolling()
-        // Volume keys flash a pill under the notch, briefly waking the compact hull.
-        hud.objectWillChange
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                DispatchQueue.main.async {
-                    self?.syncRestingPhase()
-                    self?.objectWillChange.send()
-                }
-            }
-            .store(in: &bag)
         hud.start()
+        power.start()
+        if settings.privacyDotsEnabled { avActivity.start() }
+        settings.$privacyDotsEnabled
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] on in if on { self?.avActivity.start() } }
+            .store(in: &bag)
     }
 
     /// What the island shows when nobody is interacting — pure so the priority
-    /// (HUD pill > now-playing wings > focus glow > invisible) is unit-tested.
-    nonisolated static func resting(hudActive: Bool = false, mediaPlaying: Bool,
-                                    focusActive: Bool) -> IslandPhase {
-        if hudActive || mediaPlaying { return .compact }
-        if focusActive { return .minimal }
+    /// (transient pill > now-playing wings > background activity > invisible)
+    /// is unit-tested.
+    nonisolated static func resting(hudActive: Bool = false, chargeActive: Bool = false,
+                                    mediaPlaying: Bool, focusActive: Bool,
+                                    avActive: Bool = false) -> IslandPhase {
+        if hudActive || chargeActive || mediaPlaying { return .compact }
+        if focusActive || avActive { return .minimal }
         return .idle
+    }
+
+    /// Live media presence for hull purposes: playing, or inside the stop linger.
+    var mediaPresent: Bool {
+        media.isPlaying || Date() < lingerUntil
     }
 
     private var restingPhase: IslandPhase {
         Self.resting(hudActive: hud.event != nil,
-                     mediaPlaying: media.isPlaying,
-                     focusActive: pomodoro.isActive)
+                     chargeActive: power.event != nil,
+                     mediaPlaying: mediaPresent,
+                     focusActive: pomodoro.isActive,
+                     avActive: avActivity.isActive)
     }
 
     private func setPhase(_ p: IslandPhase) {
         guard phase != p else { return }
-        phase = p
+        let from = phase
+        withAnimation(Motion.phase(from: from, to: p)) {
+            phase = p
+        }
         onPhaseChange?(p)
+        if p == .expanded || from == .expanded { Haptics.snap() }
     }
 
     /// Re-derive the resting presentation when a background activity starts or
-    /// stops. Never interrupts an expanded (interacting) island.
-    private func syncRestingPhase() {
+    /// stops. Never interrupts an expanded (interacting) island. Re-fires the
+    /// phase hook even without a phase change: the resting HULL can grow within
+    /// a phase (HUD-only compact → media compact) and the panel must keep up.
+    private func restingChanged() {
+        withAnimation(Motion.resting) { objectWillChange.send() }
         guard phase != .expanded else { return }
         setPhase(restingPhase)
+        onPhaseChange?(phase)
     }
 
-    /// Hover intent: 60ms dwell before expanding (a pointer passing through the menu
-    /// bar shouldn't pop the island), 250ms grace on the way out.
+    private func mediaPlayingChanged(_ playing: Bool) {
+        lingerWork?.cancel()
+        lingerWork = nil
+        if !playing {
+            lingerUntil = Date().addingTimeInterval(3)
+            let work = DispatchWorkItem { [weak self] in self?.restingChanged() }
+            lingerWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3.05, execute: work)
+        } else {
+            lingerUntil = .distantPast
+        }
+        restingChanged()
+    }
+
+    /// Hover intent: a short dwell before expanding (a pointer passing through the
+    /// menu bar shouldn't pop the island), 250ms grace on the way out.
     func hoverChanged(inside: Bool) {
         if inside {
             cancelCollapse()
@@ -154,7 +216,7 @@ final class IslandState: ObservableObject {
                 self?.expand()
             }
             dwellWork = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.06, execute: work)
+            DispatchQueue.main.asyncAfter(deadline: .now() + settings.hoverDwell, execute: work)
         } else {
             dwellWork?.cancel()
             dwellWork = nil
@@ -174,7 +236,13 @@ final class IslandState: ObservableObject {
     func expand(showing newTab: IslandTab? = nil) {
         guard !isScreenLocked else { return }
         cancelCollapse()
-        if let newTab { tab = newTab }
+        if let newTab {
+            tab = newTab
+        } else if tab == .cam || tab == .bar || !railTabs.contains(tab) {
+            // Hover/hotkey restore must never silently re-light the camera, and
+            // Bar/disabled tabs aren't resting destinations.
+            tab = railTabs.first ?? .media
+        }
         setPhase(.expanded)
     }
 
@@ -206,17 +274,26 @@ final class IslandState: ObservableObject {
         isExpanded ? collapseNow() : expand()
     }
 
+    /// Tab selection with the island's one morph animation — rail clicks and
+    /// swipes both come through here so motion policy lives in one place.
+    func selectTab(_ newTab: IslandTab) {
+        guard tab != newTab else { return }
+        withAnimation(Motion.morph) { tab = newTab }
+    }
+
     /// Swipe navigation: step through the rail (wrapping). A non-rail surface
     /// (Bar) re-enters the rail at its first tab.
     func cycleTab(by step: Int) {
         guard isExpanded else { return }
-        let tabs = IslandTab.railTabs
+        let tabs = railTabs
         guard let idx = tabs.firstIndex(of: tab) else {
-            withAnimation(.easeOut(duration: 0.18)) { tab = tabs[0] }
+            selectTab(tabs[0])
             return
         }
         let next = (idx + step + tabs.count) % tabs.count
-        withAnimation(.easeOut(duration: 0.18)) { tab = tabs[next] }
+        guard next != idx else { return }
+        Haptics.snap()
+        selectTab(tabs[next])
     }
 
     func addToShelf(_ urls: [URL]) {

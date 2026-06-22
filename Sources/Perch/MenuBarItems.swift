@@ -121,19 +121,36 @@ final class MenuBarItemsModel: ObservableObject {
         vis.sort { $0.frame.minX < $1.frame.minX }
         hid.sort { $0.frame.minX < $1.frame.minX }
 
-        // Capture live pixels for every item — desktop-independent capture reads the
-        // window's own backing store, so even parked-offscreen items render.
+        // Publish IMMEDIATELY with cached pixels — the Bar must open in one beat,
+        // not after N sequential captures. Fresh captures then trickle in below.
+        for i in vis.indices { vis[i].image = imageCache[vis[i].id] }
+        for i in hid.indices { hid[i].image = imageCache[hid[i].id] }
+        visible = vis
+        hidden = hid
+
+        // The cache only stays useful while bounded: drop windows that no longer exist.
+        let liveIDs = Set(vis.map(\.id)).union(hid.map(\.id))
+        imageCache = imageCache.filter { liveIDs.contains($0.key) }
+
+        // Capture live pixels for every item CONCURRENTLY — desktop-independent
+        // capture reads the window's own backing store, so even parked-offscreen
+        // items render. Sequential awaits made opening the Bar take seconds.
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
             let byID = Dictionary(uniqueKeysWithValues: content.windows.map { ($0.windowID, $0) })
-            for i in vis.indices {
-                vis[i].image = await Self.capture(byID[vis[i].id]) ?? imageCache[vis[i].id]
-                if let img = vis[i].image { imageCache[vis[i].id] = img }
+            let captured = await withTaskGroup(of: (CGWindowID, CGImage?).self) { group in
+                for id in liveIDs {
+                    group.addTask { (id, await Self.capture(byID[id])) }
+                }
+                var results: [CGWindowID: CGImage] = [:]
+                for await (id, image) in group {
+                    if let image { results[id] = image }
+                }
+                return results
             }
-            for i in hid.indices {
-                hid[i].image = await Self.capture(byID[hid[i].id]) ?? imageCache[hid[i].id]
-                if let img = hid[i].image { imageCache[hid[i].id] = img }
-            }
+            for (id, image) in captured { imageCache[id] = image }
+            for i in vis.indices { vis[i].image = imageCache[vis[i].id] }
+            for i in hid.indices { hid[i].image = imageCache[hid[i].id] }
         } catch {
             note = "Couldn't capture the menu bar (\(error.localizedDescription))"
         }

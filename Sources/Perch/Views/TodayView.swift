@@ -42,7 +42,8 @@ struct TodayView: View {
                 Circle().stroke(.white.opacity(0.12), lineWidth: 2.5)
                 Circle()
                     .trim(from: 0, to: pomodoro.progress)
-                    .stroke(Color.orange, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                    .stroke(Island.focus, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                    .animation(.linear(duration: 0.5), value: pomodoro.progress)
                     .rotationEffect(.degrees(-90))
             }
             .frame(width: 18, height: 18)
@@ -53,16 +54,10 @@ struct TodayView: View {
 
             Spacer()
 
-            Button(pomodoro.isRunning ? "Pause" : "Start") {
+            FocusChip(title: pomodoro.isRunning ? "Pause" : "Start", accent: true) {
                 pomodoro.isRunning ? pomodoro.pause() : pomodoro.start()
             }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            .tint(.orange)
-
-            Button("Reset") { pomodoro.reset() }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+            FocusChip(title: "Reset", accent: false) { pomodoro.reset() }
         }
     }
 
@@ -87,10 +82,10 @@ struct TodayView: View {
         HStack(spacing: 6) {
             Image(systemName: "calendar")
                 .font(.system(size: 13))
-                .foregroundStyle(.white.opacity(0.40))
+                .foregroundStyle(Island.tertiary)
             Text("Nothing left today")
-                .font(.system(size: 12))
-                .foregroundStyle(.white.opacity(0.62))
+                .font(Island.body)
+                .foregroundStyle(Island.secondary)
             Spacer()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -100,14 +95,33 @@ struct TodayView: View {
         HStack(spacing: 6) {
             Image(systemName: "calendar.badge.exclamationmark")
                 .font(.system(size: 13))
-                .foregroundStyle(.orange.opacity(0.85))
+                .foregroundStyle(Island.focus.opacity(0.85))
             Text("Enable Calendar access in System Settings")
-                .font(.system(size: 11))
-                .foregroundStyle(.white.opacity(0.62))
+                .font(Island.caption)
+                .foregroundStyle(Island.secondary)
                 .lineLimit(2)
             Spacer()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Focus controls in the island's own chip language — native Aqua `.bordered`
+/// buttons clashed with every other control in the hull.
+private struct FocusChip: View {
+    let title: String
+    let accent: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(accent ? Island.focus : Island.secondary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+        }
+        .buttonStyle(IslandChipStyle(shape: AnyShape(Capsule())))
     }
 }
 
@@ -140,15 +154,10 @@ private struct EventRow: View {
         }
     }
 
-    /// HH:mm for timed events, or "all-day" for the floaters.
+    /// Locale-aware time for timed events (12h/24h follows the user's setting),
+    /// or "all-day" for the floaters.
     private var timeLabel: String {
         guard !event.isAllDay else { return "all-day" }
-        return EventRow.timeFormatter.string(from: event.start)
+        return event.start.formatted(date: .omitted, time: .shortened)
     }
-
-    private static let timeFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.dateFormat = "HH:mm"
-        return f
-    }()
 }

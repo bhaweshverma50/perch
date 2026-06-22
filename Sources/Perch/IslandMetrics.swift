@@ -40,22 +40,29 @@ struct IslandMetrics {
     }
 
     func hullSize(phase: IslandPhase, tab: IslandTab,
-                  shelfCount: Int = 0, barItems: Int = 0) -> CGSize {
+                  shelfCount: Int = 0, barItems: Int = 0,
+                  mediaActive: Bool = true, todayCount: Int = 4,
+                  clipsEmpty: Bool = false) -> CGSize {
         switch phase {
         case .idle:
             return notch
         case .minimal:
-            // Grows DOWN only — the under-notch line (focus glow) needs visible pixels;
-            // sideways growth is compact territory. Synthetic pills are visible
-            // already, so the glow renders inside them.
+            // Grows DOWN only — the under-notch line (focus glow, privacy dots)
+            // needs visible pixels; sideways growth is compact territory. Synthetic
+            // pills are visible already, so the activity renders inside them.
             guard !isSynthetic else { return notch }
             return CGSize(width: notch.width, height: notch.height + NotchGeometry.lip)
         case .compact:
-            // Wings flanking the notch + room for one under-notch line. Staged for
-            // the now-playing-wings task — nothing transitions here yet.
-            return CGSize(width: 360, height: notch.height + 18)
+            // With media: wings flanking the notch + the under-notch line. Woken by
+            // a transient pill alone (volume, charge): just enough for the pill —
+            // an empty 360pt slab read as a glitch. Height floors at 48 so the
+            // 47pt content never clips on shallow synthetic pills.
+            let height = max(notch.height + 18, 48)
+            let width = mediaActive ? max(360, notch.width + 120) : notch.width + 24
+            return CGSize(width: width, height: height)
         case .expanded:
-            return expandedHull(for: tab, shelfCount: shelfCount, barItems: barItems)
+            return expandedHull(for: tab, shelfCount: shelfCount, barItems: barItems,
+                                todayCount: todayCount, clipsEmpty: clipsEmpty)
         }
     }
 
@@ -65,7 +72,9 @@ struct IslandMetrics {
 
     /// Content-hugging expanded hulls (rail 32 + gap 4 + body + bottom 12 included).
     /// Every module is floored to `railFloor` — the rail renders on all of them.
-    private func expandedHull(for tab: IslandTab, shelfCount: Int, barItems: Int) -> CGSize {
+    /// Empty states hug too: a near-empty module must not open as an oversized slab.
+    private func expandedHull(for tab: IslandTab, shelfCount: Int, barItems: Int,
+                              todayCount: Int, clipsEmpty: Bool) -> CGSize {
         let clamped: (CGSize) -> CGSize = { s in
             CGSize(width: min(max(s.width, Self.railFloor), Self.maxHull.width),
                    height: min(s.height, Self.maxHull.height))
@@ -79,10 +88,12 @@ struct IslandMetrics {
             let bodyW = 88 + CGFloat(shelfCount) * 76
             return clamped(CGSize(width: bodyW + 2 * Self.outerPadH + 62, height: 132))
         case .clipboard:
-            return clamped(CGSize(width: 430, height: 158))
+            return clamped(CGSize(width: 430, height: clipsEmpty ? 100 : 158))
         case .today:
-            // Focus row + divider + up to 4 event rows — 164 clipped the 4th row.
-            return clamped(CGSize(width: 430, height: 184))
+            // Focus row (28) + divider + event rows (~26 each) + chrome. Hugs the
+            // actual rows instead of always blocking out four.
+            let rows = max(1, min(todayCount, 4))
+            return clamped(CGSize(width: 430, height: 104 + CGFloat(rows) * 20))
         case .shortcuts:
             return clamped(CGSize(width: 430, height: 132))
         case .cam:

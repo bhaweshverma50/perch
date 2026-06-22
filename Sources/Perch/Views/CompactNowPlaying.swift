@@ -4,57 +4,80 @@ import SwiftUI
 /// visualizer on the right, and a marquee title line below the cutout. Appears on
 /// its own when music plays — no hover required (HIG: compact reads as ONE piece
 /// of information flanking the camera).
+///
+/// The under-notch line is a single slot with a strict priority — HUD > charge >
+/// marquee — and the marquee STAYS MOUNTED underneath transient pills so its
+/// scroll position survives a volume tap.
 struct CompactNowPlaying: View {
     @ObservedObject var media: MediaBridge
     @ObservedObject var pomodoro: PomodoroModel
     @ObservedObject var hud: HUDMonitor
+    @ObservedObject var power: PowerMonitor
+    @ObservedObject var avActivity: AVActivityMonitor
     let notchWidth: CGFloat
+    var mediaPresent: Bool
+    var artworkNS: Namespace.ID
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 // Left wing — artwork against the shoulder (empty when the compact
-                // hull was woken by a HUD event with no music).
+                // hull was woken by a transient pill with no music).
                 HStack {
                     Spacer()
-                    if media.isPlaying {
+                    if mediaPresent {
                         ArtworkThumb(image: media.artwork, size: 24, corner: 6)
+                            .matchedGeometryEffect(id: "media.art", in: artworkNS)
                     }
                 }
                 .padding(.trailing, 8)
 
                 Color.clear.frame(width: notchWidth, height: 1)   // ← hardware notch
 
-                // Right wing — EQ, plus the focus dot when a session runs (the glow
-                // line yields the under-notch row to the marquee in compact).
+                // Right wing — EQ, plus status dots (focus / privacy) at the edge.
                 HStack(spacing: 0) {
-                    if media.isPlaying {
-                        EQBars(animating: true)
+                    if mediaPresent {
+                        EQBars(animating: media.isPlaying)
                             .padding(.leading, 8)
                     }
                     Spacer()
-                    if pomodoro.isActive {
-                        Circle().fill(Color.orange).frame(width: 6, height: 6)
+                    HStack(spacing: 4) {
+                        if pomodoro.isActive {
+                            Circle().fill(Island.focus).frame(width: 6, height: 6)
+                        }
+                        PrivacyDots(mic: avActivity.micActive, cam: avActivity.camActive)
                     }
                 }
             }
             .frame(height: 30)
             .padding(.horizontal, 12)
 
-            // Under-notch line, single slot: HUD (transient) > now-playing marquee.
-            if let event = hud.event {
-                HUDPill(event: event)
-                    .frame(height: 16)
-                    .transition(.opacity)
-            } else {
-                MarqueeText(text: marqueeText)
-                    .frame(height: 16)
-                    .padding(.horizontal, 26)
-                    .id(marqueeText)   // recreate per track → scroll restarts cleanly
+            // Under-notch line, single slot: transient pill > now-playing marquee.
+            ZStack {
+                if mediaPresent {
+                    MarqueeText(text: marqueeText)
+                        .padding(.horizontal, 26)
+                        .opacity(transientPill == nil ? 1 : 0)
+                        .id(marqueeText)   // recreate per track → scroll restarts cleanly
+                }
+                if let pill = transientPill {
+                    pill
+                        .transition(.offset(y: -6).combined(with: .opacity)
+                            .animation(Motion.pillIn))
+                }
             }
+            .frame(height: 16)
+            .animation(Motion.pillOut, value: hud.event)
+            .animation(Motion.pillOut, value: power.event)
         }
         .padding(.top, 1)
-        .animation(.easeOut(duration: 0.15), value: hud.event)
+    }
+
+    /// HUD beats charge: a live volume keypress is more urgent than a plug event.
+    private var transientPill: AnyView? {
+        if let event = hud.event { return AnyView(HUDPill(event: event)) }
+        if let event = power.event { return AnyView(ChargePill(event: event)) }
+        return nil
     }
 
     private var marqueeText: String {
@@ -68,19 +91,57 @@ struct HUDPill: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: event.muted || event.level == 0
-                  ? "speaker.slash.fill" : "speaker.wave.2.fill")
+            Image(systemName: speakerSymbol)
                 .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.95))
+                .foregroundStyle(Island.primary)
                 .frame(width: 14)
             ZStack(alignment: .leading) {
                 Capsule().fill(.white.opacity(0.12))
-                Capsule().fill(.white.opacity(0.95))
+                Capsule().fill(Island.primary)
                     .frame(width: 84 * CGFloat(event.muted ? 0 : event.level))
+                    .animation(.easeOut(duration: 0.12), value: event.level)
             }
             .frame(width: 84, height: 4)
         }
         .frame(width: 120, height: 16)
+        .accessibilityLabel(Text(event.muted ? "Muted" : "Volume \(Int(event.level * 100)) percent"))
+    }
+
+    private var speakerSymbol: String {
+        if event.muted || event.level == 0 { return "speaker.slash.fill" }
+        if event.level < 0.34 { return "speaker.wave.1.fill" }
+        if event.level < 0.67 { return "speaker.wave.2.fill" }
+        return "speaker.wave.3.fill"
+    }
+}
+
+/// Charging / low-battery pill: plug in → green bolt + %, low battery → red warning.
+struct ChargePill: View {
+    let event: ChargeEvent
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: symbol)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(color)
+            Text("\(event.percent)%")
+                .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                .foregroundStyle(Island.primary)
+        }
+        .frame(height: 16)
+        .accessibilityLabel(Text(event.low ? "Battery low, \(event.percent) percent"
+                                 : event.charging ? "Charging, \(event.percent) percent"
+                                 : "On battery, \(event.percent) percent"))
+    }
+
+    private var symbol: String {
+        if event.low { return "battery.25percent" }
+        return event.charging ? "battery.100percent.bolt" : "battery.75percent"
+    }
+
+    private var color: Color {
+        if event.low { return Island.record }
+        return event.charging ? Island.charge : Island.secondary
     }
 }
 
@@ -98,74 +159,91 @@ struct ArtworkThumb: View {
                     .aspectRatio(contentMode: .fill)
             } else {
                 ZStack {
-                    RoundedRectangle(cornerRadius: corner).fill(.white.opacity(0.08))
+                    RoundedRectangle(cornerRadius: corner, style: .continuous)
+                        .fill(.white.opacity(0.08))
                     Image(systemName: "music.note")
                         .font(.system(size: size * 0.4))
-                        .foregroundStyle(.white.opacity(0.4))
+                        .foregroundStyle(Island.tertiary)
                 }
             }
         }
         .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: corner))
+        .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
     }
 }
 
-/// Four dancing bars while playing; settles low when paused.
+/// Four dancing bars while playing; settles low when paused. Runs at display
+/// cadence — the per-bar math is four sin() calls, and ~11fps stepping read as
+/// cheap. Respects Reduce Motion (static medium bars).
 struct EQBars: View {
     var animating: Bool
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 0.09, paused: !animating)) { ctx in
-            let t = ctx.date.timeIntervalSinceReferenceDate
-            HStack(alignment: .bottom, spacing: 3) {
-                ForEach(0..<4, id: \.self) { bar in
-                    Capsule()
-                        .fill(.white.opacity(0.85))
-                        .frame(width: 3, height: animating ? barHeight(t: t, bar: bar) : 4)
-                }
+        if Motion.reduceMotion {
+            bars { _ in 8 }
+        } else {
+            // 30fps: the eased waveform reads as fluid on 16pt bars at a quarter
+            // of the display-rate redraw cost (this runs whenever music plays).
+            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !animating)) { ctx in
+                let t = ctx.date.timeIntervalSinceReferenceDate
+                bars { bar in animating ? barHeight(t: t, bar: bar) : 4 }
             }
-            .frame(height: 16, alignment: .bottom)
         }
     }
 
+    private func bars(_ height: @escaping (Int) -> CGFloat) -> some View {
+        HStack(alignment: .bottom, spacing: 3) {
+            ForEach(0..<4, id: \.self) { bar in
+                Capsule()
+                    .fill(.white.opacity(0.85))
+                    .frame(width: 3, height: height(bar))
+            }
+        }
+        .frame(height: 16, alignment: .bottom)
+    }
+
     private func barHeight(t: Double, bar: Int) -> CGFloat {
-        // Per-bar frequency + phase offsets so they never move in lockstep.
-        let phase = t * (5.0 + Double(bar) * 1.7) + Double(bar) * 1.3
-        return 5 + 11 * CGFloat(abs(sin(phase)))
+        // Smooth positive waveform (no |sin| trough kink), per-bar frequency +
+        // phase offsets so they never move in lockstep.
+        let phase = t * (3.1 + Double(bar) * 1.1) + Double(bar) * 1.3
+        let wave = 0.5 + 0.5 * sin(phase) * sin(phase * 0.37 + Double(bar))
+        return 4 + 12 * CGFloat(wave)
     }
 }
 
-/// One-line text that scrolls back and forth at ~30pt/s when it overflows, with
-/// faded edges; centers statically when it fits.
+/// One-line text that loops continuously at 30pt/s when it overflows (single
+/// direction, 24pt gap, 2s lead hold — the native ticker pattern, not a ping-pong),
+/// with faded edges; centers statically when it fits.
 struct MarqueeText: View {
     let text: String
     @State private var textWidth: CGFloat = 0
-    @State private var offset: CGFloat = 0
+
+    private static let speed: CGFloat = 30      // pt/s
+    private static let gap: CGFloat = 24
+    private static let lead: TimeInterval = 2.0 // hold before each loop
 
     var body: some View {
         GeometryReader { geo in
-            let overflow = max(0, textWidth - geo.size.width)
-            Text(text)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.white.opacity(0.9))
-                .lineLimit(1)
-                .fixedSize()
-                .background(
-                    GeometryReader { tg in
-                        Color.clear.onAppear { textWidth = tg.size.width }
+            let overflow = textWidth > geo.size.width
+            if overflow, !Motion.reduceMotion {
+                // 30fps == exactly 1pt per frame at 30pt/s — visually continuous.
+                TimelineView(.animation(minimumInterval: 1.0 / 30)) { ctx in
+                    let cycle = Double(textWidth + Self.gap) / Double(Self.speed)
+                    let t = ctx.date.timeIntervalSinceReferenceDate
+                        .truncatingRemainder(dividingBy: cycle + Self.lead)
+                    let progress = max(0, t - Self.lead) / cycle
+                    let offset = -CGFloat(progress) * (textWidth + Self.gap)
+                    HStack(spacing: Self.gap) {
+                        marqueeLabel
+                        marqueeLabel
                     }
-                )
-                .offset(x: offset)
-                .frame(maxWidth: .infinity,
-                       alignment: overflow > 0 ? .leading : .center)
-                .onChange(of: textWidth) { _, _ in
-                    guard overflow > 0 else { return }
-                    withAnimation(.linear(duration: Double(overflow) / 30)
-                        .repeatForever(autoreverses: true)
-                        .delay(1.5)) {
-                        offset = -overflow
-                    }
+                    .offset(x: offset)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
+            } else {
+                marqueeLabel
+                    .frame(maxWidth: .infinity, alignment: .center)
+            }
         }
         .clipped()
         .mask(
@@ -175,5 +253,18 @@ struct MarqueeText: View {
                                    .init(color: .clear, location: 1)],
                            startPoint: .leading, endPoint: .trailing)
         )
+    }
+
+    private var marqueeLabel: some View {
+        Text(text)
+            .font(.system(size: 11, weight: .medium))
+            .foregroundStyle(.white.opacity(0.9))
+            .lineLimit(1)
+            .fixedSize()
+            .background(
+                GeometryReader { tg in
+                    Color.clear.onAppear { textWidth = tg.size.width }
+                }
+            )
     }
 }

@@ -128,7 +128,19 @@ final class MediaRemoteStream {
             lastSpawnAt = Date()
             process = p
         } catch {
+            // A failed exec dies before the termination handler exists — without
+            // this the stream goes dark silently with polling still disabled.
             process = nil
+            respawnCount += 1
+            guard respawnCount <= 5 else {
+                stopped = true
+                onUnavailable?()
+                return
+            }
+            queue.asyncAfter(deadline: .now() + 3.0) { [weak self] in
+                guard let self, !self.stopped else { return }
+                self.spawn()
+            }
         }
     }
 

@@ -8,15 +8,7 @@ struct ShelfView: View {
 
     var body: some View {
         if state.shelf.isEmpty {
-            VStack(spacing: 6) {
-                Image(systemName: "tray.and.arrow.down")
-                    .font(.system(size: 22))
-                    .foregroundStyle(.white.opacity(0.4))
-                Text("Drop files here to stash them")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.white.opacity(0.5))
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            EmptyHint(symbol: "tray.and.arrow.down", text: "Drop files here to stash them")
         } else {
             HStack(spacing: 10) {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -38,15 +30,14 @@ struct ShelfView: View {
                         Image(systemName: "square.and.arrow.up")
                             .font(.system(size: 14, weight: .semibold))
                         Text("AirDrop")
-                            .font(.system(size: 8, weight: .semibold))
+                            .font(Island.micro)
                     }
                     .frame(width: 52, height: 52)
-                    .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 9))
-                    .contentShape(RoundedRectangle(cornerRadius: 9))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(IslandChipStyle(shape: AnyShape(RoundedRectangle(cornerRadius: 9, style: .continuous))))
                 .foregroundStyle(.white.opacity(0.8))
                 .help("Send everything on the shelf via AirDrop")
+                .accessibilityLabel(Text("AirDrop the whole shelf"))
             }
         }
     }
@@ -55,21 +46,29 @@ struct ShelfView: View {
 struct ShelfItem: View {
     let url: URL
     let remove: () -> Void
+    /// File icons come from NSWorkspace once per item, not once per render.
+    @State private var icon: NSImage?
 
     var body: some View {
         VStack(spacing: 4) {
-            Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
-                .resizable()
-                .frame(width: 36, height: 36)
+            Group {
+                if let icon {
+                    Image(nsImage: icon).resizable()
+                } else {
+                    Color.clear
+                }
+            }
+            .frame(width: 36, height: 36)
             Text(url.lastPathComponent)
-                .font(.system(size: 9))
+                .font(Island.micro)
+                .fontWeight(.regular)
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .frame(width: 64)
                 .foregroundStyle(.white.opacity(0.75))
         }
         .padding(6)
-        .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 9))
+        .background(Island.surface, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
         .onDrag { NSItemProvider(contentsOf: url) ?? NSItemProvider() }
         .contextMenu {
             Button("Send via AirDrop") {
@@ -79,32 +78,38 @@ struct ShelfItem: View {
             Button("Remove from Shelf", role: .destructive, action: remove)
         }
         .help(url.path)
+        .task(id: url) {
+            icon = NSWorkspace.shared.icon(forFile: url.path)
+        }
     }
 }
 
-// MARK: - Media — Music/Spotify transport
+// MARK: - Media — now-playing transport
 
 struct MediaView: View {
     @ObservedObject var media: MediaBridge
+    var artworkNS: Namespace.ID
 
     var body: some View {
         HStack(spacing: 14) {
             ArtworkThumb(image: media.artwork, size: 72, corner: 8)
+                .matchedGeometryEffect(id: "media.art", in: artworkNS)
             VStack(alignment: .leading, spacing: 5) {
                 Text(media.trackTitle)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(Island.title())
                     .lineLimit(1)
                 Text(media.trackArtist)
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(.white.opacity(0.55))
+                    .font(Island.caption)
+                    .foregroundStyle(Island.secondary)
                     .lineLimit(1)
                 ScrubBar(media: media)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 14) {
-                TransportButton(icon: "backward.fill") { media.previousTrack() }
-                TransportButton(icon: media.isPlaying ? "pause.fill" : "play.fill", size: 20) { media.playPause() }
-                TransportButton(icon: "forward.fill") { media.nextTrack() }
+                TransportButton(icon: "backward.fill", label: "Previous track") { media.previousTrack() }
+                TransportButton(icon: media.isPlaying ? "pause.fill" : "play.fill", size: 20,
+                                label: media.isPlaying ? "Pause" : "Play") { media.playPause() }
+                TransportButton(icon: "forward.fill", label: "Next track") { media.nextTrack() }
             }
         }
         .foregroundStyle(.white)
@@ -114,6 +119,7 @@ struct MediaView: View {
 
 /// Drag-to-seek progress bar with time labels. While dragging, the fill follows
 /// the finger; on release the player jumps there and the next poll trues it up.
+/// Between 1Hz position ticks the fill glides instead of stepping.
 struct ScrubBar: View {
     @ObservedObject var media: MediaBridge
     @State private var dragFraction: CGFloat?
@@ -126,13 +132,14 @@ struct ScrubBar: View {
         HStack(spacing: 6) {
             Text(MediaBridge.timeString(shownSeconds))
                 .font(.system(size: 9, weight: .medium).monospacedDigit())
-                .foregroundStyle(.white.opacity(0.45))
+                .foregroundStyle(Island.tertiary)
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
                     Capsule().fill(.white.opacity(0.14))
                     Capsule()
                         .fill(.white.opacity(dragFraction != nil ? 1 : 0.85))
                         .frame(width: max(3, geo.size.width * min(1, max(0, fraction))))
+                        .animation(dragFraction != nil ? nil : .linear(duration: 1), value: fraction)
                 }
                 .frame(height: dragFraction != nil ? 6 : 4)
                 .frame(maxHeight: .infinity)
@@ -152,7 +159,7 @@ struct ScrubBar: View {
             .frame(height: 12)
             Text(MediaBridge.timeString(duration))
                 .font(.system(size: 9, weight: .medium).monospacedDigit())
-                .foregroundStyle(.white.opacity(0.45))
+                .foregroundStyle(Island.tertiary)
         }
         .disabled(media.durationSeconds <= 0)
     }
@@ -161,6 +168,7 @@ struct ScrubBar: View {
 struct TransportButton: View {
     let icon: String
     var size: CGFloat = 14
+    var label: String
     let action: () -> Void
     var body: some View {
         Button(action: action) {
@@ -169,8 +177,9 @@ struct TransportButton: View {
                 .frame(width: size + 14, height: size + 14)
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(IslandIconStyle())
         .foregroundStyle(.white.opacity(0.9))
+        .accessibilityLabel(Text(label))
     }
 }
 
@@ -184,18 +193,13 @@ struct BarView: View {
         Group {
             if model.needsScreenRecording {
                 VStack(spacing: 8) {
-                    Image(systemName: "rectangle.dashed.badge.record")
-                        .font(.system(size: 20))
-                        .foregroundStyle(.white.opacity(0.4))
-                    Text("Perch needs Screen Recording access to mirror the menu bar")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.white.opacity(0.6))
-                        .multilineTextAlignment(.center)
+                    EmptyHint(symbol: "rectangle.dashed.badge.record",
+                              text: "Perch needs Screen Recording access to mirror the menu bar")
                     Button("Allow in System Settings") { model.requestScreenRecording() }
                         .buttonStyle(.borderedProminent)
                         .controlSize(.small)
+                        .padding(.bottom, 4)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 VStack(alignment: .leading, spacing: 7) {
                     if !model.hidden.isEmpty {
@@ -203,29 +207,36 @@ struct BarView: View {
                     }
                     BarRow(label: "In the menu bar", items: model.visible, model: model, accent: false)
                     HStack {
-                        if let note = model.note {
-                            Text(note).font(.system(size: 9)).foregroundStyle(.orange)
-                        } else if model.needsAccessibility {
-                            Text("Grant Accessibility to click items from here")
-                                .font(.system(size: 9)).foregroundStyle(.orange)
-                        } else {
-                            Text("Click any item to open it — hidden ones are revealed first")
-                                .font(.system(size: 9)).foregroundStyle(.white.opacity(0.35))
-                        }
+                        // One footer message at a time — three competing strings
+                        // of fine print read as noise.
+                        Text(footer.text)
+                            .font(Island.micro)
+                            .fontWeight(.regular)
+                            .foregroundStyle(footer.warning ? AnyShapeStyle(Island.focus)
+                                                            : AnyShapeStyle(Island.tertiary))
                         Spacer()
                         Button {
                             Task { await model.refresh(geometry: geometry) }
                         } label: {
                             Image(systemName: "arrow.clockwise")
                                 .font(.system(size: 10, weight: .semibold))
+                                .frame(width: 18, height: 18)
+                                .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(.white.opacity(0.55))
+                        .buttonStyle(IslandIconStyle())
+                        .foregroundStyle(Island.secondary)
+                        .accessibilityLabel(Text("Refresh menu-bar items"))
                     }
                 }
             }
         }
         .task { await model.refresh(geometry: geometry) }
+    }
+
+    private var footer: (text: String, warning: Bool) {
+        if let note = model.note { return (note, true) }
+        if model.needsAccessibility { return ("Grant Accessibility to click items from here", true) }
+        return ("Click any item to open it", false)
     }
 }
 
@@ -239,7 +250,8 @@ private struct BarRow: View {
         VStack(alignment: .leading, spacing: 3) {
             Text(label.uppercased())
                 .font(.system(size: 8, weight: .bold))
-                .foregroundStyle(accent ? .orange.opacity(0.85) : .white.opacity(0.35))
+                .foregroundStyle(accent ? AnyShapeStyle(Island.focus.opacity(0.85))
+                                        : AnyShapeStyle(Island.tertiary))
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 4) {
                     ForEach(items) { item in
@@ -267,18 +279,17 @@ private struct BarChip: View {
                 } else {
                     Image(systemName: "questionmark.app.dashed")
                         .font(.system(size: 12))
-                        .foregroundStyle(.white.opacity(0.4))
+                        .foregroundStyle(Island.tertiary)
                 }
             }
             .frame(height: 21)
             .frame(minWidth: 24)
             .padding(.horizontal, 3)
             .padding(.vertical, 3)
-            .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 6))
-            .contentShape(RoundedRectangle(cornerRadius: 6))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(IslandChipStyle(shape: AnyShape(RoundedRectangle(cornerRadius: 6, style: .continuous))))
         .help(item.name ?? item.ownerName)
+        .accessibilityLabel(Text(item.name ?? item.ownerName))
     }
 }
 
@@ -286,21 +297,17 @@ private struct BarChip: View {
 
 struct ClipboardView: View {
     @ObservedObject var history: ClipboardHistory
+    @EnvironmentObject var state: IslandState
     @State private var copiedID: UUID?
 
     var body: some View {
         let clips = history.items
         return Group {
-            if clips.isEmpty {
-                VStack(spacing: 6) {
-                    Image(systemName: "doc.on.clipboard")
-                        .font(.system(size: 20))
-                        .foregroundStyle(.white.opacity(0.4))
-                    Text("Copy some text — it shows up here")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.white.opacity(0.5))
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if !state.settings.clipboardEnabled {
+                EmptyHint(symbol: "doc.on.clipboard",
+                          text: "Clipboard history is off — enable it in Settings")
+            } else if clips.isEmpty {
+                EmptyHint(symbol: "doc.on.clipboard", text: "Copy some text — it shows up here")
             } else {
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 4) {
@@ -314,22 +321,22 @@ struct ClipboardView: View {
                             } label: {
                                 HStack {
                                     Text(clip.preview)
-                                        .font(.system(size: 10.5))
+                                        .font(Island.caption)
                                         .lineLimit(1)
                                         .foregroundStyle(.white.opacity(0.85))
                                     Spacer()
                                     if copiedID == clip.id {
                                         Text("copied")
-                                            .font(.system(size: 9, weight: .bold))
+                                            .font(Island.micro)
                                             .foregroundStyle(.green)
+                                            .transition(.opacity)
                                     }
                                 }
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 5)
-                                .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
-                                .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(IslandChipStyle(shape: AnyShape(RoundedRectangle(cornerRadius: 6, style: .continuous))))
+                            .animation(.easeOut(duration: 0.15), value: copiedID)
                         }
                     }
                 }

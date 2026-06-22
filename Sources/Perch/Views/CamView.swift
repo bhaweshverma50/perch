@@ -42,7 +42,7 @@ struct CamView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.black)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .onAppear {
             // Request-then-start. If already authorized, requestAccess returns
             // immediately on the next runloop without re-prompting.
@@ -62,17 +62,7 @@ struct CamView: View {
     }
 
     private func hint(_ text: String, symbol: String) -> some View {
-        VStack(spacing: 8) {
-            Image(systemName: symbol)
-                .font(.system(size: 22))
-                .foregroundStyle(.white.opacity(0.40))
-            Text(text)
-                .font(.system(size: 11))
-                .foregroundStyle(.white.opacity(0.62))
-                .multilineTextAlignment(.center)
-        }
-        .padding(.horizontal, 16)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        EmptyHint(symbol: symbol, text: text)
     }
 }
 

@@ -50,9 +50,21 @@ struct NotchGeometry: Equatable {
                height: size.height)
     }
 
+    /// Side/bottom gutter on the pre-grown panel so spring overshoot and the
+    /// expanded shadow have pixels to draw into (they were clipped flat at the
+    /// window edge). The gutter stays click-through via the hull hit test.
+    static let panelGutter: CGFloat = 40
+
     /// The pre-grow rect: the panel jumps here ONCE when the island expands, so
     /// module-to-module morphs never resize the window (see IslandMetrics.maxHull).
-    var maxPanelRect: CGRect { panelRect(forHull: IslandMetrics.maxHull) }
+    var maxPanelRect: CGRect {
+        var r = panelRect(forHull: IslandMetrics.maxHull)
+        r.origin.x -= Self.panelGutter
+        r.origin.y -= Self.panelGutter
+        r.size.width += 2 * Self.panelGutter
+        r.size.height += Self.panelGutter
+        return r
+    }
 
     var metrics: IslandMetrics {
         IslandMetrics(notch: CGSize(width: notchWidth, height: notchHeight),

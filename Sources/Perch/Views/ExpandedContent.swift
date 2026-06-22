@@ -1,23 +1,28 @@
 import SwiftUI
 
 /// Inside of the open island: icon rail flanking the notch cutout on the top row,
-/// then the active module's content-hugged body.
+/// then the active module's content-hugged body. Tab switches overlap outgoing and
+/// incoming bodies in a ZStack (no VStack-sibling squash) and cross-fade on the
+/// morph spring's clock.
 struct ExpandedIsland: View {
     let geometry: NotchGeometry
+    var artworkNS: Namespace.ID
     @EnvironmentObject var state: IslandState
 
     var body: some View {
         VStack(spacing: IslandMetrics.bodyGap) {
             RailRow(geometry: geometry)
                 .frame(height: IslandMetrics.railHeight)
-            moduleBody
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(.horizontal, IslandMetrics.outerPadH)
-                .padding(.bottom, IslandMetrics.outerPadBottom)
-                // Cross-fade module bodies while the hull drawer-morphs around them
-                // (a hard cut mid-spring reads as a glitch).
-                .id(state.tab)
-                .transition(.opacity.combined(with: .offset(y: 4)))
+            ZStack(alignment: .top) {
+                moduleBody
+                    .id(state.tab)
+                    .transition(.asymmetric(
+                        insertion: .opacity.combined(with: .offset(y: 6)).animation(Motion.tabIn),
+                        removal: .opacity.animation(Motion.tabOut)))
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .padding(.horizontal, IslandMetrics.outerPadH)
+            .padding(.bottom, IslandMetrics.outerPadBottom)
         }
         .onAppear {
             if state.tab == .media { state.media.startPolling() }
@@ -34,7 +39,7 @@ struct ExpandedIsland: View {
     @ViewBuilder private var moduleBody: some View {
         switch state.tab {
         case .shelf: ShelfView()
-        case .media: MediaView(media: state.media)
+        case .media: MediaView(media: state.media, artworkNS: artworkNS)
         case .clipboard: ClipboardView(history: state.clipboard)
         case .today: TodayView(model: state.today, pomodoro: state.pomodoro)
         case .shortcuts: DoView(model: state.shortcuts)
@@ -52,8 +57,8 @@ struct RailRow: View {
     @EnvironmentObject var state: IslandState
 
     var body: some View {
-        let tabs = IslandTab.railTabs
-        let split = tabs.count / 2
+        let tabs = state.railTabs
+        let split = (tabs.count + 1) / 2
         HStack(spacing: 0) {
             railIcons(Array(tabs.prefix(split)))
                 .frame(maxWidth: .infinity, alignment: .trailing)
@@ -68,7 +73,7 @@ struct RailRow: View {
         HStack(spacing: 6) {
             ForEach(tabs) { tab in
                 RailIcon(tab: tab, isActive: state.tab == tab) {
-                    withAnimation(.easeOut(duration: 0.18)) { state.tab = tab }
+                    state.selectTab(tab)
                 }
             }
         }
@@ -89,12 +94,16 @@ struct RailIcon: View {
                     .fill(.white)
                     .frame(width: 3, height: 3)
                     .opacity(isActive ? 1 : 0)
+                    .scaleEffect(isActive ? 1 : 0.4)
             }
             .frame(width: 28, height: 28)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(IslandIconStyle())
         .foregroundStyle(isActive ? .white : .white.opacity(0.45))
+        .animation(.easeOut(duration: 0.15), value: isActive)
         .help(tab.title)
+        .accessibilityLabel(Text(tab.title))
+        .accessibilityAddTraits(isActive ? .isSelected : [])
     }
 }

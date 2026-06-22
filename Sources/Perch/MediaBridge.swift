@@ -162,15 +162,15 @@ final class MediaBridge: ObservableObject {
             isPlaying.toggle()
             return
         }
-        run("playpause"); refresh()
+        run("playpause")
     }
     func nextTrack() {
         if streamActive { MediaRemoteStream.send(.nextTrack); return }
-        run("next track"); refresh()
+        run("next track")
     }
     func previousTrack() {
         if streamActive { MediaRemoteStream.send(.previousTrack); return }
-        run("previous track"); refresh()
+        run("previous track")
     }
 
     /// Scrub: jump to a fraction (0…1) of the current track.
@@ -187,7 +187,6 @@ final class MediaBridge: ObservableObject {
         }
         run("set player position to \(seconds)")
         positionSeconds = seconds   // optimistic — the next poll corrects drift
-        refresh()
     }
 
     func refresh() {
@@ -304,49 +303,63 @@ final class MediaBridge: ObservableObject {
         guard key != artworkKey, trackTitle != "—" else { return }
         artworkKey = key
 
+        // Both players' artwork rides the osascript subprocess path: NSAppleScript
+        // on the MainActor stalled springs for ~100ms on every track change.
         switch player {
         case .spotify:
-            // Spotify exposes a CDN URL — fetch it off the main actor. HTTPS only,
-            // and cap the payload: the URL string comes from another process.
-            guard let urlString = runScript("tell application \"Spotify\" to get artwork url of current track"),
-                  let url = URL(string: urlString),
-                  url.scheme == "https" else { artwork = nil; return }
             Task { [weak self] in
-                guard let data = try? await URLSession.shared.data(from: url).0,
+                // Spotify exposes a CDN URL. HTTPS only, capped payload: the URL
+                // string comes from another process.
+                guard let urlString = await Self.runOsascript(
+                        "tell application \"Spotify\" to get artwork url of current track"),
+                      let url = URL(string: urlString),
+                      url.scheme == "https",
+                      let data = try? await URLSession.shared.data(from: url).0,
                       data.count < 10_000_000 else { return }
-                await MainActor.run {
-                    // A slow fetch must not clobber a newer track's art.
-                    guard self?.artworkKey == key else { return }
-                    self?.artwork = NSImage(data: data)
-                }
+                guard let self, self.artworkKey == key else { return }   // stale fetch
+                guard !self.streamActive else { return }                  // stream took over
+                self.artwork = NSImage(data: data)
             }
         case .music:
-            // Music returns raw picture bytes in the result descriptor.
-            guard let data = runScriptData("""
-                tell application "Music" to get data of artwork 1 of current track
-                """) else { artwork = nil; return }
-            artwork = NSImage(data: data)
+            Task { [weak self] in
+                // Music returns raw picture bytes; osascript prints the descriptor
+                // as «data tdta4A50…» — hex-decode it back into image bytes.
+                guard let out = await Self.runOsascript("""
+                    tell application "Music" to get data of artwork 1 of current track
+                    """),
+                      let data = Self.decodeDescriptorHex(out) else { return }
+                guard let self, self.artworkKey == key else { return }
+                guard !self.streamActive else { return }
+                self.artwork = NSImage(data: data)
+            }
         }
     }
 
+    /// Parse osascript's raw-data descriptor dump («data tdta48656C6C6F») into bytes.
+    nonisolated static func decodeDescriptorHex(_ raw: String) -> Data? {
+        guard let start = raw.range(of: "«data "),
+              let end = raw.range(of: "»", range: start.upperBound..<raw.endIndex) else { return nil }
+        // Skip the 4-char type code (tdta/JPEG/…), keep the hex payload.
+        let body = raw[start.upperBound..<end.lowerBound].dropFirst(4)
+        guard body.count >= 2, body.count % 2 == 0 else { return nil }
+        var data = Data(capacity: body.count / 2)
+        var index = body.startIndex
+        while index < body.endIndex {
+            let next = body.index(index, offsetBy: 2)
+            guard let byte = UInt8(body[index..<next], radix: 16) else { return nil }
+            data.append(byte)
+            index = next
+        }
+        return data
+    }
+
+    /// Fire a transport command through osascript off-main, then refresh so the
+    /// UI trues up without waiting for the next ambient poll.
     private func run(_ command: String) {
         guard let player = activePlayer else { return }
-        _ = runScript("tell application \"\(player.rawValue)\" to \(command)")
-    }
-
-    @discardableResult
-    private func runScript(_ source: String) -> String? {
-        var error: NSDictionary?
-        let result = NSAppleScript(source: source)?.executeAndReturnError(&error)
-        if error != nil { return nil }   // most commonly: automation permission not granted yet
-        return result?.stringValue
-    }
-
-    /// Like `runScript` but returns the raw descriptor bytes (Music's artwork data).
-    private func runScriptData(_ source: String) -> Data? {
-        var error: NSDictionary?
-        let result = NSAppleScript(source: source)?.executeAndReturnError(&error)
-        if error != nil { return nil }
-        return result?.data
+        Task { [weak self] in
+            _ = await Self.runOsascript("tell application \"\(player.rawValue)\" to \(command)")
+            self?.refresh()
+        }
     }
 }

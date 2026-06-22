@@ -62,8 +62,15 @@ final class IslandWindowController {
     private var currentHullSize: CGSize {
         metrics.hullSize(phase: state.phase, tab: state.tab,
                          shelfCount: state.shelf.count,
-                         barItems: state.menuBar.visible.count + state.menuBar.hidden.count)
+                         barItems: state.menuBar.visible.count + state.menuBar.hidden.count,
+                         mediaActive: state.mediaPresent,
+                         todayCount: state.today.events.count,
+                         clipsEmpty: state.clipboard.items.isEmpty)
     }
+
+    /// Wired by the app delegate: displays changed in a way that moves the notch —
+    /// tear this controller down and build a fresh one on the new geometry.
+    var onScreenChange: (() -> Void)?
 
     init(state: IslandState) {
         self.state = state
@@ -101,13 +108,31 @@ final class IslandWindowController {
         syncHullRect()
         panel.orderFrontRegardless()
 
-        // Right-click anywhere on the island → Bar. (Long-press only works while
-        // collapsed — the hover dwell beats human press timing once expanded.)
+        // Right-click the COLLAPSED island (or the rail row while open) → Bar.
+        // Module content keeps its right-clicks — swallowing them killed every
+        // .contextMenu (shelf items were unremovable).
         rightClickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.rightMouseDown]) { [weak self] event in
             guard let self, event.window === self.panel else { return event }
-            self.state.expand(showing: .bar)
-            return nil
+            if self.state.phase != .expanded {
+                self.state.expand(showing: .bar)
+                return nil
+            }
+            let fromTop = self.panel.frame.height - event.locationInWindow.y
+            if fromTop <= IslandMetrics.railHeight + 4 {
+                self.state.expand(showing: .bar)
+                return nil
+            }
+            return event
         }
+
+        // Displays come and go (clamshell, monitor plug/unplug); the notch moves
+        // with them. Debounced — reconfiguration fires in bursts.
+        ncTokens.append(NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification,
+            object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.screenParametersChanged() }
+        })
 
         // Lock-screen presence (verified spike): the shielding level survives the
         // lock screen when the panel may show without login. Elevate on lock so
@@ -115,12 +140,12 @@ final class IslandWindowController {
         // island is display-only while locked (state gates expansion).
         panel.canBecomeVisibleWithoutLogin = true
         let dnc = DistributedNotificationCenter.default()
-        dnc.addObserver(forName: .init("com.apple.screenIsLocked"), object: nil, queue: .main) { [weak self] _ in
+        dncTokens.append(dnc.addObserver(forName: .init("com.apple.screenIsLocked"), object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.setLocked(true) }
-        }
-        dnc.addObserver(forName: .init("com.apple.screenIsUnlocked"), object: nil, queue: .main) { [weak self] _ in
+        })
+        dncTokens.append(dnc.addObserver(forName: .init("com.apple.screenIsUnlocked"), object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.setLocked(false) }
-        }
+        })
         // Launched while already locked? The notification has long since fired.
         if Self.sessionIsLocked() { setLocked(true) }
 
@@ -137,6 +162,42 @@ final class IslandWindowController {
     private var rightClickMonitor: Any?
     private var scrollMonitor: Any?
     private var lockWatchdog: Timer?
+    private var screenChangeWork: DispatchWorkItem?
+    private var ncTokens: [NSObjectProtocol] = []
+    private var dncTokens: [NSObjectProtocol] = []
+
+    /// Rebuild on the new screen layout if the detected geometry no longer matches
+    /// ours — a moved/grown screen leaves the panel stranded at stale coordinates.
+    private func screenParametersChanged() {
+        screenChangeWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            let fresh = NotchGeometry.preferredScreen().map(NotchGeometry.detect(for:))
+            if fresh != self.geometry { self.onScreenChange?() }
+        }
+        screenChangeWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
+    }
+
+    /// Release everything with process-global reach (event monitors, observers,
+    /// timers) and close the panel — the app delegate builds a successor.
+    func teardown() {
+        if let rightClickMonitor { NSEvent.removeMonitor(rightClickMonitor) }
+        if let scrollMonitor { NSEvent.removeMonitor(scrollMonitor) }
+        rightClickMonitor = nil
+        scrollMonitor = nil
+        lockWatchdog?.invalidate()
+        lockWatchdog = nil
+        screenChangeWork?.cancel()
+        ncTokens.forEach(NotificationCenter.default.removeObserver)
+        dncTokens.forEach(DistributedNotificationCenter.default().removeObserver)
+        ncTokens = []
+        dncTokens = []
+        state.isPointerInside = nil
+        state.onPhaseChange = nil
+        state.hullFrameChanged = nil
+        panel.close()
+    }
 
     private func setLocked(_ locked: Bool) {
         state.screenLocked(locked)
@@ -258,12 +319,15 @@ final class IslandWindowController {
         let target = phase == .expanded
             ? geometry.maxPanelRect
             : geometry.panelRect(forHull: currentHullSize)
+        guard target != panel.frame else { return }
         // The live SwiftUI frame re-reports right after any panel resize, so the hit
         // rect heals itself — no model-target snapping here.
         if target.width >= panel.frame.width && target.height >= panel.frame.height {
             panel.setFrame(target, display: true)
         } else {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
+            // Shrink only after the close spring has settled — Motion.closeSettle
+            // is derived from the same spring, so the two can't drift apart.
+            DispatchQueue.main.asyncAfter(deadline: .now() + Motion.closeSettle) { [weak self] in
                 guard let self, self.state.phase == phase else { return }
                 self.panel.setFrame(target, display: true)
             }
