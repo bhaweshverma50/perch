@@ -22,6 +22,16 @@ final class HUDMonitor: ObservableObject {
 
     /// Swallows the system volume HUD so the pill above is the only feedback.
     private let interceptor = MediaKeyInterceptor()
+
+    // ponytail: brightness doesn't live in HUDMonitor (it owns audio). It rides the
+    // SAME interceptor via these two hooks, wired by IslandState to BrightnessController.
+    // `brightnessShouldSwallow` runs on the TAP THREAD — IslandState must back it with
+    // a thread-safe predicate (BrightnessController's lock), never main-actor state.
+    // A unified PillCoordinator that owns both pills is deferred to W9.
+    /// Tap-thread swallow predicate for brightness keys. Must be cheap + thread-safe.
+    var brightnessShouldSwallow: ((MediaKey) -> Bool)?
+    /// Main-actor apply for brightness keys (interceptor dispatches `onKey` to main).
+    var brightnessApply: ((MediaKey) -> Void)?
     /// Thread-safe snapshot of "can we drive this device?", read by `shouldSwallow`
     /// on the tap thread. Refreshed from `attach()`/`detach()` (main). When false the
     /// keys pass through to the native HUD — no dead keys (the safety fallback).
@@ -127,19 +137,22 @@ final class HUDMonitor: ObservableObject {
     /// the pill — no second pill path.
     func startSuppression() {
         let capability = self.capability   // capture the lock, not self
+        // Both closures touch brightness only through the hooks — read them up front
+        // so the tap thread doesn't reach back into main-actor `self` for them.
+        let brightnessSwallow = brightnessShouldSwallow
         interceptor.shouldSwallow = { key in
-            let cap = capability.withLock { $0 }
             switch key {
-            case .soundUp, .soundDown: return cap.volume
-            case .mute:                return cap.mute
+            case .soundUp, .soundDown: return capability.withLock { $0.volume }
+            case .mute:                return capability.withLock { $0.mute }
+            case .brightnessUp, .brightnessDown: return brightnessSwallow?(key) ?? false
             }
         }
         interceptor.onKey = { [weak self] key in
-            guard let self else { return }
             switch key {
-            case .soundUp:   self.setVolume(VolumeMath.stepped(self.currentVolume(), .up))
-            case .soundDown: self.setVolume(VolumeMath.stepped(self.currentVolume(), .down))
-            case .mute:      self.toggleMute()
+            case .soundUp:   self?.setVolume(VolumeMath.stepped(self?.currentVolume() ?? 0, .up))
+            case .soundDown: self?.setVolume(VolumeMath.stepped(self?.currentVolume() ?? 0, .down))
+            case .mute:      self?.toggleMute()
+            case .brightnessUp, .brightnessDown: self?.brightnessApply?(key)
             }
         }
         interceptor.start()
