@@ -149,27 +149,18 @@ struct HUDPill: View {
 struct BrightnessPill: View {
     let level: Float
 
-    private static let pillWidth: CGFloat = 158
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 5) {
-                Image(systemName: level < 0.34 ? "sun.min" : "sun.max")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Island.primary)
-                Text("Brightness")
-                    .font(Island.micro)
-                    .foregroundStyle(Island.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Spacer(minLength: 4)
-                Text("\(Int(level * 100))%")
-                    .font(Island.micro)
-                    .foregroundStyle(Island.tertiary)
-            }
-            LevelTrack(fraction: CGFloat(level), width: Self.pillWidth)
+        // Single line (no device row) — two-line is ONLY for the volume pill, which
+        // needs the output-device name on top. Brightness just gets a wide track.
+        HStack(spacing: 8) {
+            Image(systemName: level < 0.34 ? "sun.min" : "sun.max")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Island.primary)
+            LevelTrack(fraction: CGFloat(level), width: 96)
+            Text("\(Int(level * 100))%")
+                .font(Island.micro)
+                .foregroundStyle(Island.tertiary)
         }
-        .frame(width: Self.pillWidth, alignment: .leading)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("Brightness \(Int(level * 100)) percent"))
     }
