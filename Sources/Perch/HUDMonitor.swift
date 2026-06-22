@@ -37,6 +37,11 @@ final class HUDMonitor: ObservableObject {
     /// keys pass through to the native HUD — no dead keys (the safety fallback).
     private struct Capability { var volume = false; var mute = false }
     private let capability = OSAllocatedUnfairLock(initialState: Capability())
+    /// Whether the user wants volume keys swallowed. Read on the tap thread alongside
+    /// `capability`, so the interceptor can run for brightness alone (volume off) and
+    /// still pass the sound keys through. Toggled by IslandState; defaults to true.
+    private let volumeEnabled = OSAllocatedUnfairLock(initialState: true)
+    func setVolumeSuppression(_ on: Bool) { volumeEnabled.withLock { $0 = on } }
     /// The attach itself reads back current values — don't flash a HUD on launch.
     private var suppressUntil = Date.distantPast
 
@@ -131,19 +136,22 @@ final class HUDMonitor: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.6, execute: work)
     }
 
-    /// Start swallowing the volume keys so only Perch's pill shows. `shouldSwallow`
-    /// reads the lock-guarded capability snapshot (no `self`, tap-thread safe);
-    /// `onKey` applies the change on main and the existing volume listener flashes
-    /// the pill — no second pill path.
+    /// Start the media-key tap so Perch's pills are the only feedback. The tap runs
+    /// whenever EITHER volume or brightness suppression is on; the per-key
+    /// `shouldSwallow` decides which keys to consume — volume keys need
+    /// `volumeEnabled && capability`, brightness keys defer to the brightness hook
+    /// (which already folds in its own setting). `shouldSwallow` reads only
+    /// lock-guarded snapshots (no `self`, tap-thread safe); `onKey` applies on main.
     func startSuppression() {
         let capability = self.capability   // capture the lock, not self
+        let volumeEnabled = self.volumeEnabled
         // Both closures touch brightness only through the hooks — read them up front
         // so the tap thread doesn't reach back into main-actor `self` for them.
         let brightnessSwallow = brightnessShouldSwallow
         interceptor.shouldSwallow = { key in
             switch key {
-            case .soundUp, .soundDown: return capability.withLock { $0.volume }
-            case .mute:                return capability.withLock { $0.mute }
+            case .soundUp, .soundDown: return volumeEnabled.withLock { $0 } && capability.withLock { $0.volume }
+            case .mute:                return volumeEnabled.withLock { $0 } && capability.withLock { $0.mute }
             case .brightnessUp, .brightnessDown: return brightnessSwallow?(key) ?? false
             }
         }

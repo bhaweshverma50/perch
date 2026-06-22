@@ -41,6 +41,7 @@ struct SettingsView: View {
                 Toggle("Charging & low-battery pills", isOn: $settings.chargeEventsEnabled)
                 Toggle("Mic / camera in-use dots", isOn: $settings.privacyDotsEnabled)
                 Toggle("Show volume in the notch (hide system HUD)", isOn: $settings.suppressVolumeHUD)
+                Toggle("Show brightness in the notch (hide system HUD)", isOn: $settings.suppressBrightnessHUD)
                 Toggle("Clipboard history", isOn: $settings.clipboardEnabled)
                 Text("Concealed clipboard content (password managers) is never recorded.")
                     .font(.caption)

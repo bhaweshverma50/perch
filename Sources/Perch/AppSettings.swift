@@ -23,6 +23,7 @@ final class AppSettings: ObservableObject {
     @Published var chargeEventsEnabled: Bool { didSet { save(chargeEventsEnabled, "chargeEventsEnabled") } }
     @Published var privacyDotsEnabled: Bool { didSet { save(privacyDotsEnabled, "privacyDotsEnabled") } }
     @Published var suppressVolumeHUD: Bool { didSet { save(suppressVolumeHUD, "suppressVolumeHUD") } }
+    @Published var suppressBrightnessHUD: Bool { didSet { save(suppressBrightnessHUD, "suppressBrightnessHUD") } }
     @Published var hapticsEnabled: Bool { didSet { save(hapticsEnabled, "hapticsEnabled") } }
     @Published var launchAtLogin: Bool {
         didSet {
@@ -50,6 +51,7 @@ final class AppSettings: ObservableObject {
         chargeEventsEnabled = defaults.object(forKey: "chargeEventsEnabled") as? Bool ?? true
         privacyDotsEnabled = defaults.object(forKey: "privacyDotsEnabled") as? Bool ?? true
         suppressVolumeHUD = defaults.object(forKey: "suppressVolumeHUD") as? Bool ?? true
+        suppressBrightnessHUD = defaults.object(forKey: "suppressBrightnessHUD") as? Bool ?? true
         hapticsEnabled = defaults.object(forKey: "hapticsEnabled") as? Bool ?? true
         launchAtLogin = SMAppService.mainApp.status == .enabled
     }

@@ -56,6 +56,7 @@ final class IslandState: ObservableObject {
     let today = TodayModel()
     let shortcuts = ShortcutsModel()
     let hud = HUDMonitor()
+    let brightness = BrightnessController()
     let power = PowerMonitor()
     let avActivity = AVActivityMonitor()
 
@@ -141,14 +142,52 @@ final class IslandState: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] on in if on { self?.avActivity.start() } }
             .store(in: &bag)
-        if settings.suppressVolumeHUD { hud.startSuppression() }
-        // @Published fires the current value on subscribe; .dropFirst() so the
-        // explicit call above isn't doubled — the sink handles SUBSEQUENT toggles.
+        // Brightness rides the SAME media-key tap as volume (one interceptor). The
+        // tap-thread predicate must NOT read @MainActor state: brightnessShouldSwallow
+        // is just a lock read via canControlNow(), which already folds in capability
+        // AND the suppressBrightnessHUD setting (kept current by setEnabled below).
+        brightness.start()
+        brightness.setEnabled(settings.suppressBrightnessHUD)
+        hud.brightnessShouldSwallow = { [weak brightness = brightness] _ in brightness?.canControlNow() ?? false }
+        hud.brightnessApply = { [weak brightness = brightness] key in brightness?.apply(key) }
+
+        // The tap runs when EITHER source wants it; the per-key shouldSwallow decides
+        // which keys to consume. Keep HUDMonitor's volume flag in sync so volume keys
+        // pass through when only brightness suppression is on (and vice-versa).
+        hud.setVolumeSuppression(settings.suppressVolumeHUD)
+        if settings.suppressVolumeHUD || settings.suppressBrightnessHUD { hud.startSuppression() }
+        // @Published fires the current value on subscribe; .dropFirst() so the explicit
+        // wiring above isn't doubled — the sinks handle SUBSEQUENT toggles. Both sinks
+        // re-evaluate the "either on?" gate so toggling one never strands the tap.
         settings.$suppressVolumeHUD
             .dropFirst()
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] on in on ? self?.hud.startSuppression() : self?.hud.stopSuppression() }
+            .sink { [weak self] on in
+                guard let self else { return }
+                self.hud.setVolumeSuppression(on)
+                self.refreshSuppressionTap()
+            }
             .store(in: &bag)
+        settings.$suppressBrightnessHUD
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] on in
+                guard let self else { return }
+                self.brightness.setEnabled(on)
+                self.refreshSuppressionTap()
+            }
+            .store(in: &bag)
+    }
+
+    /// Run the media-key tap iff EITHER suppression source is on. Idempotent:
+    /// startSuppression()/stop() guard internally, and starting re-wires the
+    /// per-key predicates from the latest flags.
+    private func refreshSuppressionTap() {
+        if settings.suppressVolumeHUD || settings.suppressBrightnessHUD {
+            hud.startSuppression()
+        } else {
+            hud.stopSuppression()
+        }
     }
 
     /// What the island shows when nobody is interacting — pure so the priority
