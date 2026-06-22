@@ -157,8 +157,8 @@ final class HUDMonitor: ObservableObject {
         }
         interceptor.onKey = { [weak self] key in
             switch key {
-            case .soundUp:   self?.setVolume(VolumeMath.stepped(self?.currentVolume() ?? 0, .up))
-            case .soundDown: self?.setVolume(VolumeMath.stepped(self?.currentVolume() ?? 0, .down))
+            case .soundUp:   self?.adjustVolume(.up)
+            case .soundDown: self?.adjustVolume(.down)
             case .mute:      self?.toggleMute()
             case .brightnessUp, .brightnessDown: self?.brightnessApply?(key)
             }
@@ -170,11 +170,39 @@ final class HUDMonitor: ObservableObject {
         interceptor.stop()
     }
 
+    /// Apply a volume key. Native macOS UNMUTES when you adjust volume while muted, so
+    /// force-unmute first (a deterministic set-to-0, not a toggle) — otherwise the
+    /// published event carries `muted: true` and the pill shows the mute glyph with no
+    /// level even though the level moved. On main (onKey is dispatched to main).
+    func adjustVolume(_ dir: VolumeMath.Direction) {
+        if isMuted() { forceUnmute() }
+        setVolume(VolumeMath.stepped(currentVolume(), dir))
+    }
+
     func currentVolume() -> Float {
         guard deviceID != kAudioObjectUnknown else { return 0 }
         var level: Float32 = 0; var size = UInt32(MemoryLayout<Float32>.size)
         AudioObjectGetPropertyData(deviceID, &volumeAddress, 0, nil, &size, &level)
         return level
+    }
+
+    func isMuted() -> Bool {
+        guard deviceID != kAudioObjectUnknown,
+              AudioObjectHasProperty(deviceID, &muteAddress) else { return false }
+        var cur: UInt32 = 0; var size = UInt32(MemoryLayout<UInt32>.size)
+        AudioObjectGetPropertyData(deviceID, &muteAddress, 0, nil, &size, &cur)
+        return cur == 1
+    }
+
+    /// Deterministically set mute → off (unlike `toggleMute()`), so adjusting volume
+    /// while muted always lands unmuted.
+    @discardableResult
+    func forceUnmute() -> Bool {
+        guard deviceID != kAudioObjectUnknown,
+              AudioObjectHasProperty(deviceID, &muteAddress) else { return false }
+        var off: UInt32 = 0
+        return AudioObjectSetPropertyData(deviceID, &muteAddress, 0, nil,
+                                          UInt32(MemoryLayout<UInt32>.size), &off) == noErr
     }
 
     /// Returns true if the device actually accepted the write (drives the safety fallback in W1-b).
