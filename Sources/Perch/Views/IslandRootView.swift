@@ -238,25 +238,45 @@ struct MinimalLip: View {
             }
         }
         .padding(.horizontal, 14)
-        .padding(.bottom, 2)
+        // The badge hangs just past the bezel; a hair of bottom breathing room keeps
+        // it from kissing the lip's rounded edge, centered under the notch.
+        .padding(.bottom, 3)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
     }
 }
 
-/// The system privacy indicators, mirrored: orange = some app holds the mic,
-/// green = some app holds the camera. Honest "you're in a call / on air" signal.
+/// The system privacy indicators, mirrored: orange mic = some app holds the
+/// microphone, green camera = some app holds the camera. Honest "you're in a
+/// call / on air" signal — rendered as a compact tinted capsule (one badge, both
+/// glyphs when both are live) so it reads as a deliberate chip, not a stray dot.
 struct PrivacyDots: View {
     let mic: Bool
     let cam: Bool
 
     var body: some View {
         HStack(spacing: 4) {
-            if mic { Circle().fill(Island.focus).frame(width: 5, height: 5) }
-            if cam { Circle().fill(Island.camera).frame(width: 5, height: 5) }
+            if mic {
+                Image(systemName: "mic.fill").foregroundStyle(Island.focus)
+            }
+            if cam {
+                Image(systemName: "video.fill").foregroundStyle(Island.camera)
+            }
         }
+        .font(Island.micro)
+        .padding(.horizontal, 4)
+        .padding(.vertical, 2)
+        .background(tint.opacity(0.15), in: Capsule())
+        .overlay(Capsule().stroke(tint.opacity(0.30), lineWidth: 0.5))
         .accessibilityLabel(Text([mic ? "Microphone in use" : nil,
                                   cam ? "Camera in use" : nil]
             .compactMap { $0 }.joined(separator: ", ")))
+    }
+
+    /// Both live → a neutral white wash so neither accent dominates the tint;
+    /// single source → that source's accent.
+    private var tint: Color {
+        if mic && cam { return Island.primary }
+        return mic ? Island.focus : Island.camera
     }
 }
 
