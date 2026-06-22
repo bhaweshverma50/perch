@@ -65,7 +65,7 @@ final class IslandMetricsTests: XCTestCase {
         // widths share the rail floor unless content pushes wider).
         XCTAssertEqual(m.hullSize(phase: .expanded, tab: .media), CGSize(width: 430, height: 124))
         XCTAssertEqual(m.hullSize(phase: .expanded, tab: .shelf, shelfCount: 0), CGSize(width: 430, height: 100))
-        XCTAssertEqual(m.hullSize(phase: .expanded, tab: .clipboard), CGSize(width: 430, height: 158))
+        XCTAssertEqual(m.hullSize(phase: .expanded, tab: .clipboard), CGSize(width: 430, height: 236))
         XCTAssertEqual(m.hullSize(phase: .expanded, tab: .cam).height, 236)
         XCTAssertLessThan(m.hullSize(phase: .expanded, tab: .shortcuts).height,
                           m.hullSize(phase: .expanded, tab: .today).height)

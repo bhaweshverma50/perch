@@ -88,7 +88,10 @@ struct IslandMetrics {
             let bodyW = 88 + CGFloat(shelfCount) * 76
             return clamped(CGSize(width: bodyW + 2 * Self.outerPadH + 62, height: 132))
         case .clipboard:
-            return clamped(CGSize(width: 430, height: clipsEmpty ? 100 : 158))
+            // The list was too short (~2 rows). Grow the populated hull to the max so
+            // ~190pt of scrollable list shows (chrome ≈ rail 32 + gap 4 + search ≈ 32 +
+            // bottom 12). Scoped to this tab — other modules keep their own heights.
+            return clamped(CGSize(width: 430, height: clipsEmpty ? 100 : 236))
         case .today:
             // Focus row (28) + divider + event rows (~26 each) + chrome. Hugs the
             // actual rows instead of always blocking out four.
