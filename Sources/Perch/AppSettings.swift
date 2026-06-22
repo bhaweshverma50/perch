@@ -22,6 +22,7 @@ final class AppSettings: ObservableObject {
     @Published var clipboardEnabled: Bool { didSet { save(clipboardEnabled, "clipboardEnabled") } }
     @Published var chargeEventsEnabled: Bool { didSet { save(chargeEventsEnabled, "chargeEventsEnabled") } }
     @Published var privacyDotsEnabled: Bool { didSet { save(privacyDotsEnabled, "privacyDotsEnabled") } }
+    @Published var suppressVolumeHUD: Bool { didSet { save(suppressVolumeHUD, "suppressVolumeHUD") } }
     @Published var hapticsEnabled: Bool { didSet { save(hapticsEnabled, "hapticsEnabled") } }
     @Published var launchAtLogin: Bool {
         didSet {
@@ -48,6 +49,7 @@ final class AppSettings: ObservableObject {
         clipboardEnabled = defaults.object(forKey: "clipboardEnabled") as? Bool ?? true
         chargeEventsEnabled = defaults.object(forKey: "chargeEventsEnabled") as? Bool ?? true
         privacyDotsEnabled = defaults.object(forKey: "privacyDotsEnabled") as? Bool ?? true
+        suppressVolumeHUD = defaults.object(forKey: "suppressVolumeHUD") as? Bool ?? true
         hapticsEnabled = defaults.object(forKey: "hapticsEnabled") as? Bool ?? true
         launchAtLogin = SMAppService.mainApp.status == .enabled
     }

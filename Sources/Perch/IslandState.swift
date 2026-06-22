@@ -141,6 +141,11 @@ final class IslandState: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] on in if on { self?.avActivity.start() } }
             .store(in: &bag)
+        if settings.suppressVolumeHUD { hud.startSuppression() }
+        settings.$suppressVolumeHUD
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] on in on ? self?.hud.startSuppression() : self?.hud.stopSuppression() }
+            .store(in: &bag)
     }
 
     /// What the island shows when nobody is interacting — pure so the priority
