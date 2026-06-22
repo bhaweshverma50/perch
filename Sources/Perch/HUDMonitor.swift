@@ -107,4 +107,32 @@ final class HUDMonitor: ObservableObject {
         dismissWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.6, execute: work)
     }
+
+    func currentVolume() -> Float {
+        guard deviceID != kAudioObjectUnknown else { return 0 }
+        var level: Float32 = 0; var size = UInt32(MemoryLayout<Float32>.size)
+        AudioObjectGetPropertyData(deviceID, &volumeAddress, 0, nil, &size, &level)
+        return level
+    }
+
+    /// Returns true if the device actually accepted the write (drives the safety fallback in W1-b).
+    @discardableResult
+    func setVolume(_ level: Float) -> Bool {
+        guard deviceID != kAudioObjectUnknown,
+              AudioObjectHasProperty(deviceID, &volumeAddress) else { return false }
+        var v = Float32(min(1, max(0, level)))
+        let err = AudioObjectSetPropertyData(deviceID, &volumeAddress, 0, nil,
+                                             UInt32(MemoryLayout<Float32>.size), &v)
+        return err == noErr
+    }
+
+    @discardableResult
+    func toggleMute() -> Bool {
+        guard deviceID != kAudioObjectUnknown,
+              AudioObjectHasProperty(deviceID, &muteAddress) else { return false }
+        var cur: UInt32 = 0; var size = UInt32(MemoryLayout<UInt32>.size)
+        AudioObjectGetPropertyData(deviceID, &muteAddress, 0, nil, &size, &cur)
+        var next: UInt32 = cur == 0 ? 1 : 0
+        return AudioObjectSetPropertyData(deviceID, &muteAddress, 0, nil, size, &next) == noErr
+    }
 }
