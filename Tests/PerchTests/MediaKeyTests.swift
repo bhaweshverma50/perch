@@ -9,4 +9,11 @@ final class MediaKeyTests: XCTestCase {
         XCTAssertNil(MediaKey.decode(data1: (0 << 16) | (0x0B << 8)))                // keyUp (state 0xB) → ignore
         XCTAssertNil(MediaKey.decode(data1: (16 << 16) | (0x0A << 8)))               // unrelated key
     }
+
+    func testDecodeBrightnessKeys() {
+        XCTAssertEqual(MediaKey.decode(data1: (2 << 16) | (0x0A << 8)), .brightnessUp)    // NX_KEYTYPE_BRIGHTNESS_UP=2, keyDown
+        XCTAssertEqual(MediaKey.decode(data1: (3 << 16) | (0x0A << 8)), .brightnessDown)  // NX_KEYTYPE_BRIGHTNESS_DOWN=3
+        XCTAssertNil(MediaKey.decode(data1: (2 << 16) | (0x0B << 8)))                     // keyUp (state 0xB) → ignore
+        XCTAssertNil(MediaKey.decode(data1: (3 << 16) | (0x0B << 8)))                     // keyUp → ignore
+    }
 }
