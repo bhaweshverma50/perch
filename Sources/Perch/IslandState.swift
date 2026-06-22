@@ -102,6 +102,10 @@ final class IslandState: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.restingChanged() }
             .store(in: &bag)
+        brightness.$event.map { $0 != nil }.removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.restingChanged() }
+            .store(in: &bag)
         power.$event.map { $0 != nil }.removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.restingChanged() }
@@ -207,7 +211,7 @@ final class IslandState: ObservableObject {
     }
 
     private var restingPhase: IslandPhase {
-        Self.resting(hudActive: hud.event != nil,
+        Self.resting(hudActive: hud.event != nil || brightness.event != nil,
                      chargeActive: power.event != nil,
                      mediaPlaying: mediaPresent,
                      focusActive: pomodoro.isActive,

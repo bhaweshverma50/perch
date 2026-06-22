@@ -116,7 +116,8 @@ struct IslandRootView: View {
                     removal: .opacity.animation(Motion.contentOut)))
         } else if phase == .compact {
             CompactNowPlaying(media: state.media, pomodoro: pomodoro,
-                              hud: state.hud, power: state.power,
+                              hud: state.hud, brightness: state.brightness,
+                              power: state.power,
                               avActivity: state.avActivity,
                               notchWidth: geometry.notchWidth,
                               mediaPresent: state.mediaPresent,

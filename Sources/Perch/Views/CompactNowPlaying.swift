@@ -12,6 +12,7 @@ struct CompactNowPlaying: View {
     @ObservedObject var media: MediaBridge
     @ObservedObject var pomodoro: PomodoroModel
     @ObservedObject var hud: HUDMonitor
+    @ObservedObject var brightness: BrightnessController
     @ObservedObject var power: PowerMonitor
     @ObservedObject var avActivity: AVActivityMonitor
     let notchWidth: CGFloat
@@ -68,13 +69,16 @@ struct CompactNowPlaying: View {
             }
             .frame(height: 16)
             .animation(Motion.pillOut, value: hud.event)
+            .animation(Motion.pillOut, value: brightness.event)
             .animation(Motion.pillOut, value: power.event)
         }
         .padding(.top, 1)
     }
 
-    /// HUD beats charge: a live volume keypress is more urgent than a plug event.
+    /// Priority: brightness > volume > charge. A just-pressed brightness key wins
+    /// over a lingering volume pill; both beat a plug event.
     private var transientPill: AnyView? {
+        if let level = brightness.event { return AnyView(BrightnessPill(level: level)) }
         if let event = hud.event { return AnyView(HUDPill(event: event)) }
         if let event = power.event { return AnyView(ChargePill(event: event)) }
         return nil
@@ -112,6 +116,30 @@ struct HUDPill: View {
         if event.level < 0.34 { return "speaker.wave.1.fill" }
         if event.level < 0.67 { return "speaker.wave.2.fill" }
         return "speaker.wave.3.fill"
+    }
+}
+
+/// Brightness pill: sun icon + level track, visually identical to the volume pill
+/// (same icon-then-track layout) so the two read as one family under the notch.
+struct BrightnessPill: View {
+    let level: Float
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: level < 0.34 ? "sun.min" : "sun.max")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(Island.primary)
+                .frame(width: 14)
+            ZStack(alignment: .leading) {
+                Capsule().fill(.white.opacity(0.12))
+                Capsule().fill(Island.primary)
+                    .frame(width: 84 * CGFloat(level))
+                    .animation(.easeOut(duration: 0.12), value: level)
+            }
+            .frame(width: 84, height: 4)
+        }
+        .frame(width: 120, height: 16)
+        .accessibilityLabel(Text("Brightness \(Int(level * 100)) percent"))
     }
 }
 
