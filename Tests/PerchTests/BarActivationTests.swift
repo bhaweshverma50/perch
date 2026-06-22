@@ -4,41 +4,27 @@ import XCTest
 final class BarActivationTests: XCTestCase {
     // MARK: firstAction
 
-    func testAXMatchAlwaysPressesRegardlessOfHidden() {
-        XCTAssertEqual(BarActivation.firstAction(isHidden: false, hasAXMatch: true), .axPress)
-        XCTAssertEqual(BarActivation.firstAction(isHidden: true, hasAXMatch: true), .axPress,
-                       "an AX match is the preferred path even for a parked item")
+    func testHiddenDances() {
+        XCTAssertEqual(BarActivation.firstAction(isHidden: true), .chevronDance)
     }
 
-    func testHiddenWithoutAXMatchDances() {
-        XCTAssertEqual(BarActivation.firstAction(isHidden: true, hasAXMatch: false), .chevronDance)
-    }
-
-    func testVisibleWithoutAXMatchClicks() {
-        XCTAssertEqual(BarActivation.firstAction(isHidden: false, hasAXMatch: false), .syntheticClick)
+    func testVisibleClicks() {
+        XCTAssertEqual(BarActivation.firstAction(isHidden: false), .syntheticClick)
     }
 
     // MARK: nextAction
 
-    func testFailedAXFallsBackToSyntheticClick() {
-        XCTAssertEqual(BarActivation.nextAction(after: .axPress, attempt: 1, maxAttempts: 3), .syntheticClick)
+    func testFailedSyntheticClickGivesUp() {
+        XCTAssertEqual(BarActivation.nextAction(after: .syntheticClick), .giveUp,
+                       "a synthetic click is fire-once — no acknowledgement to retry on")
     }
 
-    func testFailedSyntheticClickRetriesAsSyntheticClick() {
-        XCTAssertEqual(BarActivation.nextAction(after: .syntheticClick, attempt: 1, maxAttempts: 3), .syntheticClick)
-    }
-
-    func testFailedChevronDanceRetriesAsChevronDance() {
-        XCTAssertEqual(BarActivation.nextAction(after: .chevronDance, attempt: 1, maxAttempts: 3), .chevronDance)
-    }
-
-    func testBudgetExhaustionGivesUp() {
-        XCTAssertEqual(BarActivation.nextAction(after: .syntheticClick, attempt: 3, maxAttempts: 3), .giveUp,
-                       "attempt >= maxAttempts must stop retrying")
-        XCTAssertEqual(BarActivation.nextAction(after: .axPress, attempt: 5, maxAttempts: 3), .giveUp)
+    func testFailedChevronDanceGivesUp() {
+        XCTAssertEqual(BarActivation.nextAction(after: .chevronDance), .giveUp,
+                       "the overflow chevron is a toggle — re-clicking would close it")
     }
 
     func testGiveUpStaysGivenUp() {
-        XCTAssertEqual(BarActivation.nextAction(after: .giveUp, attempt: 1, maxAttempts: 3), .giveUp)
+        XCTAssertEqual(BarActivation.nextAction(after: .giveUp), .giveUp)
     }
 }

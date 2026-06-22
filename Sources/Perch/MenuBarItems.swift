@@ -206,65 +206,42 @@ final class MenuBarItemsModel: ObservableObject {
         }
         needsAccessibility = false
 
-        // Drive the fallback ladder (BarActivation) through a bounded retry budget.
-        // Each rung returns whether it actually fired the item; on failure we ask the
-        // ladder for the next rung — degrading AX → synthetic click → give up, or
-        // retrying clicks/dances — and only surface a user-facing note once the budget
-        // is spent. AX is positionless so it needs no island collapse; the synthetic
-        // paths do (the expanded panel floats over the bar and would eat the click).
-        let maxAttempts = 3
+        // Preferred path: a positionless AXPress on the item's element, run inline before
+        // the ladder. It works even for notch-suppressed items, never moves the cursor,
+        // and the opened menu draws above the island. axPressExtra both detects AND
+        // presses, so a true return means it already fired — we're done.
         let frame = item.frame
         let hasAX = await Task.detached { Self.axPressExtra(matching: frame) }.value
-        // axPressExtra both detects AND presses; if it matched, the press already
-        // happened, so a true return means success on attempt 1.
         if hasAX {
             scheduleRefresh()
             return
         }
 
-        var action = BarActivation.firstAction(isHidden: item.isHidden, hasAXMatch: false)
-        var attempt = 1
-        while attempt <= maxAttempts {
-            let succeeded: Bool
-            switch action {
-            case .axPress:
-                // The AX rung already ran above; a degraded ladder shouldn't re-enter it.
-                succeeded = false
-            case .syntheticClick:
-                succeeded = await syntheticClick(item, isRetry: attempt > 1)
-            case .chevronDance:
-                succeeded = await chevronDance(toReveal: item)
-            case .giveUp:
-                succeeded = false
+        // No AX match: fall back to the synthetic ladder. A visible item gets one
+        // window-routed click; a parked item gets one overflow-chevron dance. Both are
+        // single-shot — synthetic posts give no success acknowledgement and the chevron
+        // is a toggle, so there's nothing to usefully retry (BarActivation.nextAction
+        // confirms this by always giving up).
+        switch BarActivation.firstAction(isHidden: item.isHidden) {
+        case .syntheticClick:
+            await syntheticClick(item)
+        case .chevronDance:
+            if !(await chevronDance(toReveal: item)) {
+                note = "macOS won't reveal that item right now"
             }
-            if succeeded {
-                scheduleRefresh()
-                return
-            }
-            action = BarActivation.nextAction(after: action, attempt: attempt, maxAttempts: maxAttempts)
-            if action == .giveUp { break }
-            attempt += 1
+        case .giveUp:
+            break
         }
-
-        note = "macOS won't reveal that item right now"
         scheduleRefresh()
     }
 
-    /// Forward a real click to a visible item's position. Collapses the island, waits
-    /// for the hull to actually clear the item (bounded, no fixed delay), then posts a
-    /// PID-tagged session-level click. On a retry, a tiny wake nudge is posted first.
-    private func syntheticClick(_ item: BarItem, isRetry: Bool) async -> Bool {
+    /// Forward a real click to a visible item's position. Collapses the island (the
+    /// expanded panel floats over the bar and would eat the click) and posts one
+    /// PID-/window-routed session-level click — fire-once, no acknowledgement to retry on.
+    private func syntheticClick(_ item: BarItem) async {
         collapseIsland?()
-        await waitForIslandToClear(item)
         let point = CGPoint(x: item.frame.midX, y: item.frame.midY)
-        if isRetry {
-            // Some apps' status windows ignore the first event after a relayout; a
-            // throwaway "wake" click toward the target nudges the server before the
-            // real one (clean reimplementation of Ice's MenuBarItemManager wake step).
-            await Self.wake(at: point, pid: item.ownerPID, windowID: item.id)
-        }
         await Self.click(at: point, pid: item.ownerPID, windowID: item.id)
-        return true
     }
 
     /// The overflow-chevron dance for a parked item with no AX identity: collapse,
@@ -275,24 +252,11 @@ final class MenuBarItemsModel: ObservableObject {
         note = "Revealing…"
         defer { note = nil }
         collapseIsland?()
-        await waitForIslandToClear(chevron)
         await Self.click(at: CGPoint(x: chevron.frame.midX, y: chevron.frame.midY),
                          pid: chevron.ownerPID, windowID: chevron.id)
         guard let f = await waitForItemOnscreen(item) else { return false }
         await Self.click(at: CGPoint(x: f.midX, y: f.midY), pid: item.ownerPID, windowID: item.id)
         return true
-    }
-
-    /// Replaces the fixed 450ms shrink delay: poll until the island hull no longer
-    /// covers the target item, capped at ~300ms at ~10ms granularity, returning as
-    /// soon as it's clear (or the cap elapses — clicking is still worth a shot).
-    private func waitForIslandToClear(_ item: BarItem) async {
-        let deadline = Date().addingTimeInterval(0.3)
-        let target = CGPoint(x: item.frame.midX, y: item.frame.midY)
-        while Date() < deadline {
-            if !Self.islandHullCovers(target) { return }
-            try? await Task.sleep(for: .milliseconds(10))
-        }
     }
 
     /// Replaces the 20×100ms chevron poll: poll the parked item's live frame at ~10ms
@@ -308,19 +272,6 @@ final class MenuBarItemsModel: ObservableObject {
             try? await Task.sleep(for: .milliseconds(10))
         }
         return nil
-    }
-
-    /// Does any of our own (island) windows currently cover this CG point? Used to
-    /// know when the collapsing panel has stopped overlapping the bar item.
-    @MainActor
-    private static func islandHullCovers(_ pointCG: CGPoint) -> Bool {
-        let primaryMaxY = NSScreen.screens.first?.frame.maxY ?? 0
-        for w in NSApp.windows where w.isVisible {
-            let f = w.frame
-            let cg = CGRect(x: f.minX, y: primaryMaxY - f.maxY, width: f.width, height: f.height)
-            if cg.contains(pointCG) { return true }
-        }
-        return false
     }
 
     /// Scan every running app's AXExtrasMenuBar for the element matching the given
@@ -411,18 +362,6 @@ final class MenuBarItemsModel: ObservableObject {
             try? await Task.sleep(for: .milliseconds(40))
             up.post(tap: .cgSessionEventTap)
         }
-    }
-
-    /// A throwaway move toward the target — same tagging as `click` but used to "wake"
-    /// a status window that ignored the first event after a relayout, before the real
-    /// retry click.
-    private static func wake(at point: CGPoint, pid: Int32, windowID: CGWindowID) async {
-        let src = CGEventSource(stateID: .hidSystemState)
-        guard let move = CGEvent(mouseEventSource: src, mouseType: .mouseMoved,
-                                 mouseCursorPosition: point, mouseButton: .left) else { return }
-        move.setIntegerValueField(.eventTargetUnixProcessID, value: Int64(pid))
-        move.setIntegerValueField(.mouseEventWindowUnderMousePointer, value: Int64(windowID))
-        await withHiddenCursor { move.post(tap: .cgSessionEventTap) }
     }
 
     /// Run a cursor-warping body with the pointer hidden, then snap the system cursor
