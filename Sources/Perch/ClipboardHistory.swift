@@ -141,6 +141,16 @@ final class ClipboardHistory: ObservableObject {
         let title = Self.title(for: kept, pb: pb)
         let isImage = ClipboardCapture.isImage(types: kept)
 
+        // Skip whitespace-only / empty PURE-text copies (no image, no file URL) — a
+        // stray blank copy shouldn't churn the history. Real short text ("a") is kept;
+        // images and files always record regardless of any incidental text.
+        if !isImage, !kept.contains("public.file-url"),
+           let textData = datas.first(where: { $0.type == "public.utf8-plain-text" })?.data,
+           let text = String(data: textData, encoding: .utf8),
+           text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return
+        }
+
         if isDuplicateOfNewest(types: kept, datas: datas) { return }
 
         let entry = ClipEntry(title: title)
