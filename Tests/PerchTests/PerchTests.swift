@@ -465,3 +465,44 @@ final class DescriptorHexTests: XCTestCase {
         XCTAssertNil(MediaBridge.decodeDescriptorHex("«data tdta»"))
     }
 }
+
+import CoreAudio
+
+final class HUDDeviceIconTests: XCTestCase {
+    func testBuiltInMapsToLaptop() {
+        XCTAssertEqual(HUDMonitor.icon(forTransport: kAudioDeviceTransportTypeBuiltIn,
+                                       name: "MacBook Pro Speakers"), "laptopcomputer")
+    }
+
+    func testBluetoothAirPodsMapsToAirPods() {
+        XCTAssertEqual(HUDMonitor.icon(forTransport: kAudioDeviceTransportTypeBluetooth,
+                                       name: "Bhawesh's AirPods Pro"), "airpods")
+        XCTAssertEqual(HUDMonitor.icon(forTransport: kAudioDeviceTransportTypeBluetoothLE,
+                                       name: "AirPods Max"), "airpods")
+    }
+
+    func testBluetoothNonAirPodsMapsToHeadphones() {
+        XCTAssertEqual(HUDMonitor.icon(forTransport: kAudioDeviceTransportTypeBluetooth,
+                                       name: "Sony WH-1000XM5"), "headphones")
+    }
+
+    func testUSBMapsToHeadphones() {
+        XCTAssertEqual(HUDMonitor.icon(forTransport: kAudioDeviceTransportTypeUSB,
+                                       name: "Scarlett 2i2"), "headphones")
+    }
+
+    func testHDMIAndDisplayPortMapToTV() {
+        XCTAssertEqual(HUDMonitor.icon(forTransport: kAudioDeviceTransportTypeHDMI, name: "LG TV"), "tv")
+        XCTAssertEqual(HUDMonitor.icon(forTransport: kAudioDeviceTransportTypeDisplayPort, name: "Studio Display"), "tv")
+    }
+
+    func testAirPlayMapsToAirPlay() {
+        XCTAssertEqual(HUDMonitor.icon(forTransport: kAudioDeviceTransportTypeAirPlay,
+                                       name: "Living Room"), "airplayaudio")
+    }
+
+    func testUnknownTransportFallsBack() {
+        XCTAssertEqual(HUDMonitor.icon(forTransport: kAudioDeviceTransportTypeUnknown,
+                                       name: "Some Device"), "speaker.wave.2")
+    }
+}

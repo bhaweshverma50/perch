@@ -8,6 +8,13 @@ struct HUDEvent: Equatable {
     let muted: Bool
 }
 
+/// The current output device's display name + an SF Symbol for its transport, shown
+/// alongside the volume level so the user knows WHICH device they're adjusting.
+struct HUDDevice: Equatable {
+    let name: String
+    let icon: String
+}
+
 
 /// Watches the default output device's volume/mute via CoreAudio property listeners
 /// and surfaces a transient event that auto-dismisses 1.6s after the LAST change
@@ -15,6 +22,10 @@ struct HUDEvent: Equatable {
 @MainActor
 final class HUDMonitor: ObservableObject {
     @Published private(set) var event: HUDEvent?
+    /// The current output device, published separately from the volume-suppression
+    /// `event` path so device reads never churn the transient pill timer. The pill
+    /// shows this whenever a volume event is up.
+    @Published private(set) var device: HUDDevice?
 
     private var deviceID = AudioObjectID(kAudioObjectUnknown)
     private var dismissWork: DispatchWorkItem?
@@ -55,6 +66,14 @@ final class HUDMonitor: ObservableObject {
         mElement: kAudioObjectPropertyElementMain)
     private var defaultDeviceAddress = AudioObjectPropertyAddress(
         mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+        mScope: kAudioObjectPropertyScopeGlobal,
+        mElement: kAudioObjectPropertyElementMain)
+    private var nameAddress = AudioObjectPropertyAddress(
+        mSelector: kAudioObjectPropertyName,
+        mScope: kAudioObjectPropertyScopeGlobal,
+        mElement: kAudioObjectPropertyElementMain)
+    private var transportAddress = AudioObjectPropertyAddress(
+        mSelector: kAudioDevicePropertyTransportType,
         mScope: kAudioObjectPropertyScopeGlobal,
         mElement: kAudioObjectPropertyElementMain)
 
@@ -103,6 +122,7 @@ final class HUDMonitor: ObservableObject {
             AudioObjectAddPropertyListenerBlock(deviceID, &muteAddress, .main, listener)
         }
         capability.withLock { $0 = Capability(volume: canVolume, mute: canMute) }
+        device = readDevice()
     }
 
     private func detach() {
@@ -112,6 +132,46 @@ final class HUDMonitor: ObservableObject {
         volumeAddress.mElement = kAudioObjectPropertyElementMain
         deviceID = AudioObjectID(kAudioObjectUnknown)
         capability.withLock { $0 = Capability() }   // no device → pass keys through
+        device = nil
+    }
+
+    /// Read the current device's display name + transport so the pill can show which
+    /// output is being adjusted. The name comes back as a CFString out-param; the
+    /// transport is a UInt32 we map to an SF Symbol (pure, so it's unit-tested).
+    private func readDevice() -> HUDDevice? {
+        guard deviceID != kAudioObjectUnknown else { return nil }
+
+        // The name comes back as a +1 CFString (kAudioObjectPropertyName is a "copy"
+        // property), so receive it as an Unmanaged and take ownership to balance it.
+        var name: Unmanaged<CFString>? = nil
+        var nameSize = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        guard AudioObjectGetPropertyData(deviceID, &nameAddress, 0, nil, &nameSize, &name) == noErr,
+              let resolved = name?.takeRetainedValue() as String? else { return nil }
+
+        var transport: UInt32 = 0
+        var transportSize = UInt32(MemoryLayout<UInt32>.size)
+        if AudioObjectHasProperty(deviceID, &transportAddress) {
+            AudioObjectGetPropertyData(deviceID, &transportAddress, 0, nil, &transportSize, &transport)
+        }
+        return HUDDevice(name: resolved, icon: Self.icon(forTransport: transport, name: resolved))
+    }
+
+    /// Map a CoreAudio transport type to an SF Symbol. Pure (nonisolated) for unit-testing.
+    nonisolated static func icon(forTransport transport: UInt32, name: String) -> String {
+        switch transport {
+        case kAudioDeviceTransportTypeBuiltIn:
+            return "laptopcomputer"
+        case kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE:
+            return name.localizedCaseInsensitiveContains("AirPods") ? "airpods" : "headphones"
+        case kAudioDeviceTransportTypeUSB:
+            return "headphones"
+        case kAudioDeviceTransportTypeHDMI, kAudioDeviceTransportTypeDisplayPort:
+            return "tv"
+        case kAudioDeviceTransportTypeAirPlay:
+            return "airplayaudio"
+        default:
+            return "speaker.wave.2"
+        }
     }
 
     private func volumeChanged() {

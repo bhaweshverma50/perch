@@ -79,7 +79,7 @@ struct CompactNowPlaying: View {
     /// over a lingering volume pill; both beat a plug event.
     private var transientPill: AnyView? {
         if let level = brightness.event { return AnyView(BrightnessPill(level: level)) }
-        if let event = hud.event { return AnyView(HUDPill(event: event)) }
+        if let event = hud.event { return AnyView(HUDPill(event: event, device: hud.device)) }
         if let event = power.event { return AnyView(ChargePill(event: event)) }
         return nil
     }
@@ -89,9 +89,12 @@ struct CompactNowPlaying: View {
     }
 }
 
-/// Volume pill: icon + level track, centered under the notch for 1.6s per change.
+/// Volume pill: speaker icon + level track, plus the output device's transport icon
+/// and name so the user knows WHICH device they're adjusting (boring.notch doesn't
+/// show this — Perch does). Centered under the notch for 1.6s per change.
 struct HUDPill: View {
     let event: HUDEvent
+    var device: HUDDevice?
 
     var body: some View {
         HStack(spacing: 8) {
@@ -106,9 +109,27 @@ struct HUDPill: View {
                     .animation(.easeOut(duration: 0.12), value: event.level)
             }
             .frame(width: 84, height: 4)
+            if let device {
+                HStack(spacing: 4) {
+                    Image(systemName: device.icon)
+                        .font(.system(size: 9, weight: .semibold))
+                    Text(device.name)
+                        .font(.system(size: 10))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                .foregroundStyle(Island.secondary)
+                .frame(maxWidth: 110, alignment: .leading)
+            }
         }
-        .frame(width: 120, height: 16)
-        .accessibilityLabel(Text(event.muted ? "Muted" : "Volume \(Int(event.level * 100)) percent"))
+        .frame(height: 16)
+        .accessibilityLabel(Text(accessibilityText))
+    }
+
+    private var accessibilityText: String {
+        let state = event.muted ? "Muted" : "Volume \(Int(event.level * 100)) percent"
+        if let device { return "\(state), \(device.name)" }
+        return state
     }
 
     private var speakerSymbol: String {
