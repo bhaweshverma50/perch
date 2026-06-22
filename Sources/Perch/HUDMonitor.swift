@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import CoreAudio
+import os
 
 struct HUDEvent: Equatable {
     let level: Float     // 0…1
@@ -18,6 +19,14 @@ final class HUDMonitor: ObservableObject {
     private var deviceID = AudioObjectID(kAudioObjectUnknown)
     private var dismissWork: DispatchWorkItem?
     private var started = false
+
+    /// Swallows the system volume HUD so the pill above is the only feedback.
+    private let interceptor = MediaKeyInterceptor()
+    /// Thread-safe snapshot of "can we drive this device?", read by `shouldSwallow`
+    /// on the tap thread. Refreshed from `attach()`/`detach()` (main). When false the
+    /// keys pass through to the native HUD — no dead keys (the safety fallback).
+    private struct Capability { var volume = false; var mute = false }
+    private let capability = OSAllocatedUnfairLock(initialState: Capability())
     /// The attach itself reads back current values — don't flash a HUD on launch.
     private var suppressUntil = Date.distantPast
 
@@ -70,12 +79,15 @@ final class HUDMonitor: ObservableObject {
         if !AudioObjectHasProperty(deviceID, &volumeAddress) {
             volumeAddress.mElement = 1
         }
-        if AudioObjectHasProperty(deviceID, &volumeAddress) {
+        let canVolume = AudioObjectHasProperty(deviceID, &volumeAddress)
+        let canMute = AudioObjectHasProperty(deviceID, &muteAddress)
+        if canVolume {
             AudioObjectAddPropertyListenerBlock(deviceID, &volumeAddress, .main, listener)
         }
-        if AudioObjectHasProperty(deviceID, &muteAddress) {
+        if canMute {
             AudioObjectAddPropertyListenerBlock(deviceID, &muteAddress, .main, listener)
         }
+        capability.withLock { $0 = Capability(volume: canVolume, mute: canMute) }
     }
 
     private func detach() {
@@ -84,6 +96,7 @@ final class HUDMonitor: ObservableObject {
         AudioObjectRemovePropertyListenerBlock(deviceID, &muteAddress, .main, listener)
         volumeAddress.mElement = kAudioObjectPropertyElementMain
         deviceID = AudioObjectID(kAudioObjectUnknown)
+        capability.withLock { $0 = Capability() }   // no device → pass keys through
     }
 
     private func volumeChanged() {
@@ -106,6 +119,34 @@ final class HUDMonitor: ObservableObject {
         let work = DispatchWorkItem { [weak self] in self?.event = nil }
         dismissWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.6, execute: work)
+    }
+
+    /// Start swallowing the volume keys so only Perch's pill shows. `shouldSwallow`
+    /// reads the lock-guarded capability snapshot (no `self`, tap-thread safe);
+    /// `onKey` applies the change on main and the existing volume listener flashes
+    /// the pill — no second pill path.
+    func startSuppression() {
+        let capability = self.capability   // capture the lock, not self
+        interceptor.shouldSwallow = { key in
+            let cap = capability.withLock { $0 }
+            switch key {
+            case .soundUp, .soundDown: return cap.volume
+            case .mute:                return cap.mute
+            }
+        }
+        interceptor.onKey = { [weak self] key in
+            guard let self else { return }
+            switch key {
+            case .soundUp:   self.setVolume(VolumeMath.stepped(self.currentVolume(), .up))
+            case .soundDown: self.setVolume(VolumeMath.stepped(self.currentVolume(), .down))
+            case .mute:      self.toggleMute()
+            }
+        }
+        interceptor.start()
+    }
+
+    func stopSuppression() {
+        interceptor.stop()
     }
 
     func currentVolume() -> Float {
