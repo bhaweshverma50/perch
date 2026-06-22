@@ -415,27 +415,33 @@ private struct ClipRow: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                if copied {
-                    Text("copied")
-                        .font(Island.micro)
-                        .foregroundStyle(Island.camera)
+                // Fixed-width trailing zone: hover only swaps its CONTENTS, never the
+                // title's width — otherwise the appearing pin/delete icons steal space
+                // and the 2-line title re-wraps.
+                ZStack(alignment: .trailing) {
+                    if copied {
+                        Text("copied")
+                            .font(Island.micro)
+                            .foregroundStyle(Island.camera)
+                            .transition(.opacity)
+                    } else if hovering {
+                        HStack(spacing: 2) {
+                            ClipRowAction(symbol: item.pinned ? "pin.fill" : "pin",
+                                          tint: item.pinned ? Island.focus : Island.secondary,
+                                          label: item.pinned ? "Unpin" : "Pin",
+                                          action: onTogglePin)
+                            ClipRowAction(symbol: "trash", tint: Island.secondary,
+                                          label: "Delete", action: onDelete)
+                        }
                         .transition(.opacity)
-                } else if hovering {
-                    HStack(spacing: 2) {
-                        ClipRowAction(symbol: item.pinned ? "pin.fill" : "pin",
-                                      tint: item.pinned ? Island.focus : Island.secondary,
-                                      label: item.pinned ? "Unpin" : "Pin",
-                                      action: onTogglePin)
-                        ClipRowAction(symbol: "trash", tint: Island.secondary,
-                                      label: "Delete", action: onDelete)
+                    } else if item.pinned {
+                        // At rest a pinned row still advertises its state.
+                        Image(systemName: "pin.fill")
+                            .font(.system(size: 9))
+                            .foregroundStyle(Island.focus)
                     }
-                    .transition(.opacity)
-                } else if item.pinned {
-                    // At rest a pinned row still advertises its state.
-                    Image(systemName: "pin.fill")
-                        .font(.system(size: 9))
-                        .foregroundStyle(Island.focus)
                 }
+                .frame(width: 48, alignment: .trailing)
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 6)

@@ -97,29 +97,29 @@ struct HUDPill: View {
     var device: HUDDevice?
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 7) {
             Image(systemName: speakerSymbol)
-                .font(.system(size: 10, weight: .semibold))
+                .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(Island.primary)
-                .frame(width: 14)
+                .frame(width: 15)
             ZStack(alignment: .leading) {
-                Capsule().fill(.white.opacity(0.12))
+                Capsule().fill(.white.opacity(0.14))
                 Capsule().fill(Island.primary)
-                    .frame(width: 84 * CGFloat(event.muted ? 0 : event.level))
+                    .frame(width: 54 * CGFloat(event.muted ? 0 : event.level))
                     .animation(.easeOut(duration: 0.12), value: event.level)
             }
-            .frame(width: 84, height: 4)
+            .frame(width: 54, height: 4)
             if let device {
                 HStack(spacing: 4) {
                     Image(systemName: device.icon)
                         .font(.system(size: 9, weight: .semibold))
                     Text(device.name)
-                        .font(.system(size: 10))
+                        .font(Island.micro)
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
                 .foregroundStyle(Island.secondary)
-                .frame(maxWidth: 110, alignment: .leading)
+                .frame(maxWidth: 92, alignment: .leading)
             }
         }
         .frame(height: 16)
@@ -146,20 +146,20 @@ struct BrightnessPill: View {
     let level: Float
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 7) {
             Image(systemName: level < 0.34 ? "sun.min" : "sun.max")
-                .font(.system(size: 10, weight: .semibold))
+                .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(Island.primary)
-                .frame(width: 14)
+                .frame(width: 15)
             ZStack(alignment: .leading) {
-                Capsule().fill(.white.opacity(0.12))
+                Capsule().fill(.white.opacity(0.14))
                 Capsule().fill(Island.primary)
-                    .frame(width: 84 * CGFloat(level))
+                    .frame(width: 54 * CGFloat(level))
                     .animation(.easeOut(duration: 0.12), value: level)
             }
-            .frame(width: 84, height: 4)
+            .frame(width: 54, height: 4)
         }
-        .frame(width: 120, height: 16)
+        .frame(height: 16)
         .accessibilityLabel(Text("Brightness \(Int(level * 100)) percent"))
     }
 }
