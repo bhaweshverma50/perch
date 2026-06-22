@@ -427,6 +427,51 @@ final class ClipboardPrivacyTests: XCTestCase {
     }
 }
 
+final class ClipboardProjectionTests: XCTestCase {
+    func testTextTitleFlattensAndTruncates() {
+        XCTAssertEqual(ClipboardHistory.title(forText: "line one\nline two"),
+                       "line one ⏎ line two")
+        XCTAssertEqual(ClipboardHistory.title(forText: String(repeating: "x", count: 200)).count,
+                       91)   // 90 + ellipsis
+    }
+
+    func testProjectTextEntry() {
+        let entry = ClipEntry(title: "hi")
+        let content = ClipContent(type: "public.utf8-plain-text", value: "hi".data(using: .utf8))
+        content.entry = entry
+        entry.contents = [content]
+        let item = ClipboardHistory.project(entry)
+        XCTAssertEqual(item?.kind, .text("hi"))
+        XCTAssertEqual(item?.title, "hi")
+        XCTAssertEqual(item?.id, entry.id)
+    }
+
+    func testProjectFileEntryPrefersFileURLOverText() {
+        let entry = ClipEntry(title: "report.pdf")
+        let url = "file:///tmp/report.pdf"
+        let fileContent = ClipContent(type: "public.file-url", value: url.data(using: .utf8))
+        let textContent = ClipContent(type: "public.utf8-plain-text", value: url.data(using: .utf8))
+        fileContent.entry = entry
+        textContent.entry = entry
+        entry.contents = [textContent, fileContent]
+        let item = ClipboardHistory.project(entry)
+        XCTAssertEqual(item?.kind, .file(URL(string: url)!))
+    }
+
+    func testProjectEmptyEntryIsNil() {
+        XCTAssertNil(ClipboardHistory.project(ClipEntry(title: nil)))
+    }
+
+    func testItemEqualityIsByIdPinnedTitle() {
+        let id = UUID()
+        let a = ClipItem(id: id, date: .now, pinned: false, kind: .text("x"), title: "x")
+        let b = ClipItem(id: id, date: .distantPast, pinned: false, kind: .text("x"), title: "x")
+        XCTAssertEqual(a, b, "same id/pinned/title compare equal regardless of date")
+        let c = ClipItem(id: id, date: .now, pinned: true, kind: .text("x"), title: "x")
+        XCTAssertNotEqual(a, c, "pin change must republish")
+    }
+}
+
 final class PomodoroCompletionTests: XCTestCase {
     func testNaturalCompletionFullyResets() {
         var now = Date(timeIntervalSinceReferenceDate: 0)
