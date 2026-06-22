@@ -152,6 +152,13 @@ final class IslandState: ObservableObject {
         // AND the suppressBrightnessHUD setting (kept current by setEnabled below).
         brightness.start()
         brightness.setEnabled(settings.suppressBrightnessHUD)
+        // Docking/undocking to an external main display changes whether the built-in
+        // display is controllable; recompute so brightness keys don't stay dead (or
+        // stay swallowed) until restart. IslandWindow already repositions on this.
+        NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.brightness.refreshCapability() }
+            .store(in: &bag)
         hud.brightnessShouldSwallow = { [weak brightness = brightness] _ in brightness?.canControlNow() ?? false }
         hud.brightnessApply = { [weak brightness = brightness] key in brightness?.apply(key) }
 
