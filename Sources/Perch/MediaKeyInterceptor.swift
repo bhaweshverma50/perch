@@ -112,6 +112,12 @@ final class InterceptorCore: @unchecked Sendable {
         var shouldSwallow: ((MediaKey) -> Bool)?
         var onKey: ((MediaKey) -> Void)?
         var port: CFMachPort?
+        /// Bit pattern of the `Unmanaged.passRetained(self)` pointer handed to the
+        /// tap as its refcon. Held alongside `port` so teardown can balance the
+        /// retain with exactly one `release()` — see `createTap`/`releaseTap`.
+        /// Stored as `UInt` (not a raw pointer) so it crosses the lock's
+        /// `@Sendable` closure boundary; 0 means "no live refcon".
+        var refcon: UInt = 0
     }
 
     func getShouldSwallow() -> ((MediaKey) -> Bool)? { lock.withLock { $0.shouldSwallow } }
@@ -122,11 +128,15 @@ final class InterceptorCore: @unchecked Sendable {
     /// The live tap port (nil until created / after release). Read on main + tap thread.
     var tapPort: CFMachPort? { lock.withLock { $0.port } }
 
-    /// Build the tap (on main, from `MediaKeyInterceptor`). Passes `self` as refcon.
+    /// Build the tap (on main, from `MediaKeyInterceptor`). Hands the tap a
+    /// RETAINED reference to `self` as its refcon so the core is guaranteed to
+    /// outlive any active tap — the tap thread can dereference it safely even if
+    /// the owning `MediaKeyInterceptor` is gone. The retain is balanced by exactly
+    /// one `release()` in `releaseTap()`.
     func createTap() -> CFMachPort? {
         // 1 << 14 == NX_SYSDEFINED (kCGEventSystemDefined isn't surfaced in Swift).
         let mask = CGEventMask(1 << 14)
-        let refcon = Unmanaged.passUnretained(self).toOpaque()
+        let refcon = Unmanaged.passRetained(self).toOpaque()
         guard let port = CGEvent.tapCreate(
             tap: .cghidEventTap,
             place: .headInsertEventTap,
@@ -135,17 +145,33 @@ final class InterceptorCore: @unchecked Sendable {
             callback: mediaKeyTapCallback,
             userInfo: refcon
         ) else {
+            // Tap creation failed — balance the retain we just took so it doesn't leak.
+            Unmanaged<InterceptorCore>.fromOpaque(refcon).release()
             Self.log.error("CGEvent.tapCreate returned nil — media-key suppression inactive (will retry)")
             return nil
         }
-        lock.withLock { $0.port = port }
+        // Compute the bit pattern outside the closure so only a Sendable UInt
+        // crosses the lock's @Sendable boundary (not the raw pointer itself).
+        let refconBits = UInt(bitPattern: refcon)
+        lock.withLock {
+            $0.port = port
+            $0.refcon = refconBits
+        }
         return port
     }
 
     func releaseTap() {
-        lock.withLock {
+        // Capture the refcon bit pattern under the lock, clear state, then balance
+        // the retain OUTSIDE the lock (release() must not run with the lock held).
+        let refconBits: UInt = lock.withLock {
             if let port = $0.port { CGEvent.tapEnable(tap: port, enable: false) }
             $0.port = nil
+            let bits = $0.refcon
+            $0.refcon = 0
+            return bits
+        }
+        if let refcon = UnsafeMutableRawPointer(bitPattern: refconBits) {
+            Unmanaged<InterceptorCore>.fromOpaque(refcon).release()
         }
     }
 
@@ -160,6 +186,7 @@ final class InterceptorCore: @unchecked Sendable {
     /// Decide swallow-vs-passthrough SYNCHRONOUSLY on the tap thread.
     func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         guard type == Self.systemDefined else { return Unmanaged.passUnretained(event) }
+        // subtype 8 == NX_SUBTYPE_AUX_CONTROL_BUTTONS (the media-key subtype).
         guard let nsEvent = NSEvent(cgEvent: event), nsEvent.subtype.rawValue == 8 else {
             return Unmanaged.passUnretained(event)
         }

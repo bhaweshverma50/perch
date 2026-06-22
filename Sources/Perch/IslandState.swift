@@ -142,7 +142,10 @@ final class IslandState: ObservableObject {
             .sink { [weak self] on in if on { self?.avActivity.start() } }
             .store(in: &bag)
         if settings.suppressVolumeHUD { hud.startSuppression() }
+        // @Published fires the current value on subscribe; .dropFirst() so the
+        // explicit call above isn't doubled — the sink handles SUBSEQUENT toggles.
         settings.$suppressVolumeHUD
+            .dropFirst()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] on in on ? self?.hud.startSuppression() : self?.hud.stopSuppression() }
             .store(in: &bag)
