@@ -413,6 +413,46 @@ final class ClipboardHistoryTests: XCTestCase {
         h.record(String(repeating: "x", count: 200))
         XCTAssertEqual(h.items.first!.preview.count, 91)   // 90 + ellipsis
     }
+
+    func testDeleteRemovesEntryForGood() {
+        // The store is an on-disk container shared across the process — start clean so
+        // leftovers from other tests don't pollute the projection.
+        let h = ClipboardHistory(capacity: 5)
+        h.clear()
+        h.record("a"); h.record("b"); h.record("c")
+        XCTAssertEqual(h.items.count, 3)
+
+        guard let target = h.items.first(where: { $0.text == "b" }) else {
+            return XCTFail("seed clip 'b' missing")
+        }
+        h.delete(target)
+        XCTAssertEqual(h.items.map(\.text), ["c", "a"], "deleted clip is gone immediately")
+
+        // Deleting via the by-id lookup must actually hit the store — re-record a fresh
+        // clip and confirm 'b' never resurfaces (the projection rebuilds from the store).
+        h.record("d")
+        XCTAssertFalse(h.items.contains { $0.text == "b" }, "deleted clip stays gone on rebuild")
+        XCTAssertEqual(h.items.map(\.text), ["d", "c", "a"])
+        h.clear()
+    }
+
+    func testTogglePinFlipsAndPersists() {
+        let h = ClipboardHistory(capacity: 5)
+        h.clear()
+        h.record("a")
+        guard let clip = h.items.first else { return XCTFail("no clip recorded") }
+        XCTAssertFalse(clip.pinned)
+
+        h.togglePin(clip)
+        XCTAssertTrue(h.items.first?.pinned == true, "pin flag flips and republishes")
+
+        // A second toggle on the now-pinned projection unpins it (proves the by-id
+        // lookup keeps resolving the same store entry).
+        guard let pinned = h.items.first else { return XCTFail("clip vanished") }
+        h.togglePin(pinned)
+        XCTAssertFalse(h.items.first?.pinned == true, "second toggle unpins")
+        h.clear()
+    }
 }
 
 final class ClipboardPrivacyTests: XCTestCase {

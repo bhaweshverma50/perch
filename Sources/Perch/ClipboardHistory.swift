@@ -226,10 +226,11 @@ final class ClipboardHistory: ObservableObject {
         return try? context.fetch(d).first
     }
 
+    /// Look up an entry by id. A `#Predicate` UUID equality silently matches nothing in
+    /// this SwiftData/SPM setup, so fetch all (history is bounded to ≤capacity) and filter
+    /// in Swift — cheap, and actually reliable.
     private func entry(for id: UUID) -> ClipEntry? {
-        var d = FetchDescriptor<ClipEntry>(predicate: #Predicate { $0.id == id })
-        d.fetchLimit = 1
-        return try? context.fetch(d).first
+        (try? context.fetch(sortedDescriptor()))?.first { $0.id == id }
     }
 
     // MARK: - Projection
