@@ -32,6 +32,12 @@ final class AppSettings: ObservableObject {
         }
     }
 
+    /// First-run gate: false until the user finishes (or skips) onboarding.
+    @Published var didOnboard: Bool { didSet { save(didOnboard, "didOnboard") } }
+    /// The newest app version whose WhatsNew the user has already seen. `nil` on a
+    /// fresh install (onboarding covers that launch — WhatsNew never double-pops).
+    @Published var lastSeenVersion: String? { didSet { save(lastSeenVersion, "lastSeenVersion") } }
+
     var railTabs: [IslandTab] {
         let tabs = Self.railOrder.filter(enabledTabs.contains)
         return tabs.isEmpty ? [.media] : tabs
@@ -54,9 +60,16 @@ final class AppSettings: ObservableObject {
         suppressBrightnessHUD = defaults.object(forKey: "suppressBrightnessHUD") as? Bool ?? true
         hapticsEnabled = defaults.object(forKey: "hapticsEnabled") as? Bool ?? true
         launchAtLogin = SMAppService.mainApp.status == .enabled
+        didOnboard = defaults.object(forKey: "didOnboard") as? Bool ?? false
+        lastSeenVersion = defaults.string(forKey: "lastSeenVersion")
     }
 
     private func save(_ value: Any, _ key: String) {
         defaults.set(value, forKey: key)
+    }
+
+    /// Optional overload: a `nil` clears the key rather than storing `NSNull`.
+    private func save(_ value: String?, _ key: String) {
+        if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
     }
 }

@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     private var hotKey: HotKey?
     private let settingsWindow = SettingsWindowController()
+    private let onboardingWindow = OnboardingWindowController()
     private let state = IslandState()
     private var bag = Set<AnyCancellable>()
 
@@ -24,6 +25,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         makeStatusItem()
         hotKey = HotKey { [weak self] in
             Task { @MainActor in self?.state.toggleIsland() }
+        }
+        presentLaunchSurfaces()
+    }
+
+    /// First-run onboarding takes precedence on launch (gated on `didOnboard`).
+    private func presentLaunchSurfaces() {
+        if !AppSettings.shared.didOnboard {
+            onboardingWindow.show()
         }
     }
 
@@ -58,6 +67,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let settings = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
         settings.target = self
         menu.addItem(settings)
+        let welcome = NSMenuItem(title: "Welcome to Perch…", action: #selector(openOnboarding), keyEquivalent: "")
+        welcome.target = self
+        menu.addItem(welcome)
         menu.addItem(.separator())
         let quit = NSMenuItem(title: "Quit Perch", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         menu.addItem(quit)
@@ -71,6 +83,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func openSettings() {
         settingsWindow.show()
+    }
+
+    /// Re-run onboarding on demand (testing / a returning user who wants the tour).
+    /// We don't chain WhatsNew off a manual re-run — that's launch-only.
+    @objc private func openOnboarding() {
+        onboardingWindow.onClose = nil
+        onboardingWindow.show()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
