@@ -18,6 +18,8 @@
 	<true/>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>Perch shows your upcoming events in the Today module of the island.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>Perch shows your reminders alongside your events in the Today module.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Perch's Cam module shows a quick webcam mirror inside the island.</string>
 	<key>NSAppleEventsUsageDescription</key>

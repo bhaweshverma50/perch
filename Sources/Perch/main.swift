@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import Combine
 import SwiftUI
 
@@ -9,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var windowController: IslandWindowController?
     private var statusItem: NSStatusItem?
     private var hotKey: HotKey?
+    private var settingsHotKey: HotKey?
     private let settingsWindow = SettingsWindowController()
     private let onboardingWindow = OnboardingWindowController()
     private let whatsNewWindow = WhatsNewWindowController()
@@ -26,6 +28,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         makeStatusItem()
         hotKey = HotKey { [weak self] in
             Task { @MainActor in self?.state.toggleIsland() }
+        }
+        // ⌃⌥, opens Settings — a reliable path when the menu-bar item is hidden behind
+        // the notch (a full menu bar pushes accessory items into the truncated overflow).
+        settingsHotKey = HotKey(keyCode: UInt32(kVK_ANSI_Comma), id: 2) { [weak self] in
+            Task { @MainActor in self?.openSettings() }
         }
         presentLaunchSurfaces()
     }
