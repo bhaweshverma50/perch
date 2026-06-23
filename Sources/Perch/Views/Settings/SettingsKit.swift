@@ -252,6 +252,19 @@ struct SliderRow: View {
     }
 }
 
+/// A display-only row showing a keyboard shortcut as a chip on the trailing edge.
+/// Recording/rebinding is a later phase — this just renders the bound keys.
+struct KeybindRow: View {
+    let title: String; var subtitle: String? = nil; let keys: String
+    var body: some View {
+        SettingsRow(title, subtitle: subtitle) {
+            Text(keys).font(.system(size: 13, weight: .semibold)).foregroundStyle(Island.primary)
+                .padding(.horizontal, 10).padding(.vertical, 5)
+                .background(Island.surfaceHover).clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        }
+    }
+}
+
 /// A small footnote rendered under a group.
 struct NoteText: View {
     private let text: String

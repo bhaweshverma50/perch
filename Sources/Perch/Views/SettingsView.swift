@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import EventKit
 
 /// The ten settings sections, in sidebar order. Each carries its title + SF Symbol.
 enum SettingsTab: String, CaseIterable, Identifiable {
@@ -115,12 +116,16 @@ struct SettingsView: View {
     @ViewBuilder
     private var panel: some View {
         switch section {
-        case .general: GeneralPanel(settings: settings)
-        default:
-            SettingsGroup {
-                NoteText("Coming in the next build step.")
-                    .padding(14)
-            }
+        case .general:    GeneralPanel(settings: settings)
+        case .appearance: AppearancePanel(settings: settings)
+        case .media:      MediaPanel(settings: settings)
+        case .calendar:   CalendarPanel(settings: settings)
+        case .huds:       HUDsPanel(settings: settings)
+        case .battery:    BatteryPanel(settings: settings)
+        case .shelf:      ShelfPanel(settings: settings)
+        case .shortcuts:  ShortcutsPanel(settings: settings)
+        case .advanced:   AdvancedPanel(settings: settings)
+        case .about:      AboutPanel(settings: settings)
         }
     }
 }
@@ -239,6 +244,344 @@ private struct GeneralPanel: View {
                 PickerRow("Gesture sensitivity", selection: $settings.gestureSensitivity)
             }
             NoteText("Swipe up on the notch to close; swipe down to open when hover-to-open is off.")
+        }
+    }
+}
+
+// MARK: - Appearance panel
+
+private struct AppearancePanel: View {
+    @ObservedObject var settings: AppSettings
+
+    var body: some View {
+        SettingsGroup("General") {
+            ToggleRow("Always show tabs", isOn: $settings.alwaysShowTabs)
+            ToggleRow("Show settings icon in notch", isOn: $settings.showSettingsIconInNotch)
+        }
+
+        SettingsGroup("Media") {
+            ToggleRow("Coloured spectrogram", isOn: $settings.colouredSpectrogram)
+            ToggleRow("Player tinting", isOn: $settings.playerTinting)
+            ToggleRow("Blur behind album art", isOn: $settings.blurBehindArt)
+            PickerRow("Slider colour", selection: $settings.sliderColour)
+        }
+
+        SettingsGroup("Mirror", tag: "New") {
+            ToggleRow("Enable notch mirror", isOn: $settings.mirrorEnabled)
+            PickerRow("Mirror shape", selection: $settings.mirrorShape)
+            ToggleRow("Cool face animation while idle", isOn: $settings.idleFaceEnabled)
+        }
+    }
+}
+
+// MARK: - Media panel
+
+private struct MediaPanel: View {
+    @ObservedObject var settings: AppSettings
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SettingsGroup("Media source") {
+                SettingsRow("Music source") { MenuLabel(text: "Now Playing") }
+            }
+            NoteText("“Now Playing” reads any media app via the bundled MediaRemote adapter — no extra permission.")
+        }
+
+        SettingsGroup("Live activity") {
+            ToggleRow("Show music live activity", isOn: $settings.showMusicLiveActivity)
+            ToggleRow("Sneak peek on playback change", isOn: $settings.sneakPeekEnabled)
+            PickerRow("Sneak peek style", selection: $settings.sneakPeekStyle)
+            SettingsRow("Media inactivity timeout") {
+                Menu {
+                    ForEach([1, 2, 3, 5, 10], id: \.self) { n in
+                        Button {
+                            settings.mediaInactivityTimeout = n
+                        } label: {
+                            if settings.mediaInactivityTimeout == n {
+                                Label("\(n) seconds", systemImage: "checkmark")
+                            } else {
+                                Text("\(n) seconds")
+                            }
+                        }
+                    }
+                } label: {
+                    MenuLabel(text: "\(settings.mediaInactivityTimeout) seconds")
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .tint(Island.accent)
+            }
+            PickerRow("Full screen behavior", selection: $settings.fullScreenBehavior)
+        }
+
+        SettingsGroup("Media controls") {
+            NoteText("Drag-to-reorder control layout — coming in a later build step.")
+                .padding(14)
+        }
+
+        SettingsGroup("Lyrics", tag: "Beta") {
+            ToggleRow("Show lyrics below artist", isOn: $settings.showLyrics)
+        }
+    }
+}
+
+// MARK: - Calendar panel
+
+private struct CalendarPanel: View {
+    @ObservedObject var settings: AppSettings
+    @State private var calendars: [EKCalendar] = []
+
+    var body: some View {
+        SettingsGroup("Events") {
+            ToggleRow("Show calendar", isOn: $settings.showCalendar)
+            ToggleRow("Hide completed reminders", isOn: $settings.hideCompletedReminders)
+            ToggleRow("Hide all-day events", isOn: $settings.hideAllDayEvents)
+            ToggleRow("Auto-scroll to next event", isOn: $settings.autoScrollToNextEvent)
+            ToggleRow("Always show full event titles", isOn: $settings.alwaysShowFullEventTitles)
+        }
+
+        SettingsGroup("Calendars") {
+            if calendars.isEmpty {
+                NoteText("Grant Calendar access (in onboarding or System Settings) to choose which calendars appear.")
+                    .padding(14)
+            } else {
+                ForEach(calendars, id: \.calendarIdentifier) { cal in
+                    CalendarCheckRow(
+                        title: cal.title,
+                        color: cal.cgColor.flatMap { Color(cgColor: $0) } ?? Island.accent,
+                        isOn: settings.enabledCalendars.contains(cal.calendarIdentifier)
+                    ) {
+                        if settings.enabledCalendars.contains(cal.calendarIdentifier) {
+                            settings.enabledCalendars.remove(cal.calendarIdentifier)
+                        } else {
+                            settings.enabledCalendars.insert(cal.calendarIdentifier)
+                        }
+                    }
+                }
+            }
+        }
+        .onAppear {
+            let store = EKEventStore()
+            let cals = EKEventStore.authorizationStatus(for: .event) == .fullAccess ? store.calendars(for: .event) : []
+            calendars = cals
+            if settings.enabledCalendars.isEmpty && !cals.isEmpty {
+                settings.enabledCalendars = Set(cals.map(\.calendarIdentifier))
+            }
+        }
+
+        SettingsGroup("Reminders") {
+            ToggleRow("Reminders", isOn: $settings.remindersEnabled)
+        }
+    }
+}
+
+/// A calendar membership row: a coloured square that fills + checkmarks when enabled,
+/// then the calendar title. The whole row toggles membership.
+private struct CalendarCheckRow: View {
+    let title: String
+    let color: Color
+    let isOn: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            SettingsRow(title) { EmptyView() }
+                .overlay(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .fill(isOn ? color : Color.clear)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                .strokeBorder(isOn ? color : Island.tertiary, lineWidth: 1.5)
+                        )
+                        .frame(width: 18, height: 18)
+                        .overlay {
+                            if isOn {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(.white)
+                            }
+                        }
+                        .padding(.leading, 14)
+                }
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - HUDs panel
+
+private struct HUDsPanel: View {
+    @ObservedObject var settings: AppSettings
+
+    /// One switch driving both HUD-suppression flags together.
+    private var replaceSystemHUD: Binding<Bool> {
+        Binding(
+            get: { settings.suppressVolumeHUD && settings.suppressBrightnessHUD },
+            set: { on in
+                settings.suppressVolumeHUD = on
+                settings.suppressBrightnessHUD = on
+            }
+        )
+    }
+
+    var body: some View {
+        SettingsGroup {
+            ToggleRow(
+                "Replace system HUD",
+                subtitle: "Swap the macOS volume, brightness and keyboard-brightness HUDs for Perch's notch design.",
+                isOn: replaceSystemHUD
+            )
+        }
+
+        SettingsGroup("General") {
+            PickerRow("Option-key behavior", selection: $settings.hudOptionKeyBehavior)
+            PickerRow("Progress bar style", selection: $settings.hudProgressStyle)
+            ToggleRow("Enable glowing effect", isOn: $settings.hudGlow)
+            ToggleRow("Tint progress bar with accent", isOn: $settings.hudTintAccent)
+        }
+
+        SettingsGroup("Open notch", tag: "Beta") {
+            ToggleRow("Show HUD in open notch", isOn: $settings.hudShowInOpenNotch)
+            ToggleRow("Show percentage", isOn: $settings.hudOpenNotchPercent)
+        }
+
+        SettingsGroup("Closed notch") {
+            PickerRow("HUD style", selection: $settings.hudClosedStyle)
+            ToggleRow("Show percentage", isOn: $settings.hudClosedPercent)
+        }
+    }
+}
+
+// MARK: - Battery panel
+
+private struct BatteryPanel: View {
+    @ObservedObject var settings: AppSettings
+
+    var body: some View {
+        SettingsGroup("General") {
+            ToggleRow("Show battery indicator", isOn: $settings.batteryIndicator)
+            ToggleRow("Charging & low-battery pills", isOn: $settings.powerStatusNotifications)
+        }
+
+        SettingsGroup("Battery information") {
+            ToggleRow("Show battery percentage", isOn: $settings.batteryPercentage)
+            ToggleRow("Show power status icons", isOn: $settings.powerStatusIcons)
+        }
+    }
+}
+
+// MARK: - Shelf panel
+
+private struct ShelfPanel: View {
+    @ObservedObject var settings: AppSettings
+
+    var body: some View {
+        SettingsGroup("General") {
+            ToggleRow("Enable shelf", isOn: $settings.shelfEnabled)
+            ToggleRow("Open shelf when items are present", isOn: $settings.shelfOpenByDefault)
+            ToggleRow("Expanded drag-detection area", isOn: $settings.shelfExpandedDragArea)
+            ToggleRow("Copy items on drag", isOn: $settings.shelfCopyOnDrag)
+            ToggleRow("Remove from shelf after dragging", isOn: $settings.shelfRemoveAfterDrag)
+        }
+
+        VStack(alignment: .leading, spacing: 8) {
+            SettingsGroup("Quick share") {
+                PickerRow("Quick share service", selection: $settings.quickShareService)
+            }
+            NoteText("Files dropped on the shelf share via this service.")
+        }
+    }
+}
+
+// MARK: - Shortcuts panel
+
+private struct ShortcutsPanel: View {
+    @ObservedObject var settings: AppSettings
+
+    var body: some View {
+        SettingsGroup("Media") {
+            KeybindRow(
+                title: "Toggle sneak peek",
+                subtitle: "Shows the track title and artist under the notch for a few seconds.",
+                keys: "⇧⌘H"
+            )
+        }
+
+        SettingsGroup("Notch") {
+            KeybindRow(title: "Toggle notch open", keys: "⌃⌥Space")
+        }
+    }
+}
+
+// MARK: - Advanced panel
+
+private struct AdvancedPanel: View {
+    @ObservedObject var settings: AppSettings
+
+    var body: some View {
+        SettingsGroup("Accent colour") {
+            SettingsRow("Accent colour", subtitle: "Match macOS, pick Perch orange, or your own.") {
+                Picker("", selection: $settings.accentChoice) {
+                    ForEach(AccentChoice.allCases) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+            }
+        }
+
+        SettingsGroup("Window appearance") {
+            ToggleRow("Enable window shadow", isOn: $settings.windowShadow)
+            ToggleRow("Corner radius scaling", isOn: $settings.cornerRadiusScaling)
+        }
+
+        SettingsGroup("App icon", tag: "Soon") {
+            NoteText("Custom app icons are coming soon.")
+                .padding(14)
+        }
+
+        SettingsGroup("Window behavior") {
+            ToggleRow("Extend hover area", isOn: $settings.extendHoverArea)
+            ToggleRow("Hide title bar", isOn: $settings.hideTitleBar)
+            ToggleRow("Show notch on lock screen", isOn: $settings.showNotchOnLockScreen)
+            ToggleRow("Hide from screen recording", isOn: $settings.hideFromScreenRecording)
+        }
+    }
+}
+
+// MARK: - About panel
+
+private struct AboutPanel: View {
+    @ObservedObject var settings: AppSettings
+
+    var body: some View {
+        SettingsGroup("Version info") {
+            SettingsRow("Release name") {
+                Text("First Flight").font(.system(size: 13)).foregroundStyle(Island.secondary)
+            }
+            SettingsRow("Version") {
+                Text(AppVersion.current).font(.system(size: 13)).foregroundStyle(Island.secondary)
+            }
+        }
+
+        SettingsGroup("Software updates") {
+            ToggleRow("Automatically check for updates", isOn: $settings.autoCheckUpdates)
+            ToggleRow("Automatically download updates", isOn: $settings.autoDownloadUpdates)
+        }
+
+        SettingsGroup {
+            Button {
+                // TODO: real Perch repo URL
+                NSWorkspace.shared.open(URL(string: "https://github.com/")!)
+            } label: {
+                SettingsRow("GitHub") {
+                    Image(systemName: "arrow.up.right")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Island.tertiary)
+                }
+            }
+            .buttonStyle(.plain)
         }
     }
 }
