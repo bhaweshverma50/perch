@@ -63,6 +63,16 @@ final class IslandState: ObservableObject {
     /// Rail membership honors the user's module toggles.
     var railTabs: [IslandTab] { settings.railTabs }
 
+    /// Media-tab "Home" dashboard gates (resolved once so the hull math and the
+    /// view compose against the same answer):
+    /// • calendar column — Today is an enabled module AND there's something to show;
+    /// • mirror column — the mirror is enabled.
+    /// Whether they actually FIT is decided downstream against the screen width.
+    var dashWantsCalendar: Bool {
+        settings.enabledTabs.contains(.today) && !today.events.isEmpty
+    }
+    var dashWantsMirror: Bool { settings.mirrorEnabled }
+
     /// Wired by the window controller: is the pointer REALLY inside the island hull?
     /// Resizing the panel rebuilds tracking areas, which fires a spurious mouseExited
     /// even when the cursor never moved — pending collapses re-check reality first.
@@ -128,6 +138,17 @@ final class IslandState: ObservableObject {
         clipboard.$items.map(\.isEmpty).removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &bag)
+        // The media-tab "Home" dashboard gates feed the hull width — reflow the open
+        // island (with the morph spring) when the mirror is toggled or Today is
+        // enabled/disabled, so the calendar/mirror column appears/leaves smoothly.
+        settings.$mirrorEnabled.removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in withAnimation(Motion.tabMorph) { self?.objectWillChange.send() } }
+            .store(in: &bag)
+        settings.$enabledTabs.map { $0.contains(.today) }.removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in withAnimation(Motion.tabMorph) { self?.objectWillChange.send() } }
             .store(in: &bag)
         // Module toggles can remove the active tab out from under us.
         settings.$enabledTabs

@@ -27,7 +27,66 @@ struct IslandMetrics {
     /// The panel pre-grows ONCE to this on expansion; module-to-module morphs then
     /// animate the black shape inside a static window (zero panel resizes → the
     /// spurious-mouseExited storm can't fire while the pointer is inside).
-    static let maxHull = CGSize(width: 628, height: 236)
+    /// Width has headroom for the widest reachable hull — the media tab's "Home"
+    /// dashboard (media + calendar + mirror side-by-side). Still far inside the
+    /// pre-grown panel's screen footprint (720 + 2×40 gutter = 800 ≪ a notched
+    /// Mac's ≥1512pt width), so the transparent margin never runs off-screen.
+    static let maxHull = CGSize(width: 720, height: 236)
+
+    // MARK: - "Home" dashboard (media tab, expanded)
+    //
+    // When the media tab is expanded it can compose adjacent modules into a
+    // horizontal dashboard: media (always) + an optional calendar column +
+    // an optional mirror column, hairline-divided. These body-level widths are
+    // the SINGLE source of truth shared by the sizing path (expandedHull) and the
+    // render path (ExpandedIsland) — they MUST agree or content clips / the hull
+    // grows dead space. Body-level == inside the 2×outerPadH the host applies.
+
+    /// Media column body width when it shares the hull with at least one side
+    /// column. (Solo media keeps its roomier 402pt body — see `.media` below.)
+    static let dashMediaWidth: CGFloat = 300
+    /// Compact calendar column: a date header + a couple of event rows.
+    static let dashCalendarWidth: CGFloat = 188
+    /// Compact mirror tile (~16:10 in the ~150pt expanded body height).
+    static let dashMirrorWidth: CGFloat = 150
+    /// One vertical hairline separator's footprint in the columns' HStack:
+    /// spacing on each side (dashColumnGap) + the 1pt rule.
+    static let dashColumnGap: CGFloat = 12
+    private static var dashSeparator: CGFloat { 2 * dashColumnGap + 1 }
+
+    /// Which side columns the media-tab dashboard shows, and the TOTAL hull width
+    /// that exactly fits them — pure so both the hull math and the view compose
+    /// against one answer. Columns are added greedily (calendar, then mirror) only
+    /// while the resulting hull stays within both the max hull AND the screen (drop
+    /// side columns gracefully on a too-narrow display rather than overflow).
+    /// `wantCalendar`/`wantMirror` are the feature gates resolved by the caller
+    /// (today-enabled + has events; mirrorEnabled).
+    static func mediaDashboard(screenWidth: CGFloat, wantCalendar: Bool, wantMirror: Bool)
+        -> (width: CGFloat, calendar: Bool, mirror: Bool) {
+        // Solo media is unchanged: the original 430pt hull / 402pt body.
+        guard wantCalendar || wantMirror else { return (430, false, false) }
+
+        // The widest the hull may ever be: the pre-grown panel ceiling, and never
+        // wider than the screen can host (leave a margin so the rounded hull + its
+        // shadow don't kiss the screen edges).
+        let ceiling = min(maxHull.width, screenWidth - 48)
+
+        // bodyWidth(...) → the full hull width for a given column set.
+        func hull(calendar: Bool, mirror: Bool) -> CGFloat {
+            var body = dashMediaWidth
+            if calendar { body += dashSeparator + dashCalendarWidth }
+            if mirror { body += dashSeparator + dashMirrorWidth }
+            return body + 2 * outerPadH
+        }
+
+        var calendar = wantCalendar
+        var mirror = wantMirror
+        // Trim the cheapest-to-lose column first if we can't fit both: mirror is a
+        // nicety, calendar carries information, so mirror drops before calendar.
+        if hull(calendar: calendar, mirror: mirror) > ceiling { mirror = false }
+        if hull(calendar: calendar, mirror: mirror) > ceiling { calendar = false }
+        return (hull(calendar: calendar, mirror: mirror), calendar, mirror)
+    }
 
     /// Spec: idle 10 / minimal 12 / compact 16 / expanded 20.
     static func bottomRadius(for phase: IslandPhase) -> CGFloat {
@@ -39,10 +98,16 @@ struct IslandMetrics {
         }
     }
 
+    /// `dashCalendar`/`dashMirror` are the media-tab "Home" dashboard gates; default
+    /// OFF so every existing caller (and the solo media hull) is byte-for-byte
+    /// unchanged. `screenWidth` bounds the dashboard so it drops side columns on a
+    /// narrow display instead of overflowing.
     func hullSize(phase: IslandPhase, tab: IslandTab,
                   shelfCount: Int = 0, barItems: Int = 0,
                   mediaActive: Bool = true, todayCount: Int = 4,
-                  clipsEmpty: Bool = false) -> CGSize {
+                  clipsEmpty: Bool = false,
+                  dashCalendar: Bool = false, dashMirror: Bool = false,
+                  screenWidth: CGFloat = .greatestFiniteMagnitude) -> CGSize {
         switch phase {
         case .idle:
             return notch
@@ -63,7 +128,9 @@ struct IslandMetrics {
             return CGSize(width: width, height: height)
         case .expanded:
             return expandedHull(for: tab, shelfCount: shelfCount, barItems: barItems,
-                                todayCount: todayCount, clipsEmpty: clipsEmpty)
+                                todayCount: todayCount, clipsEmpty: clipsEmpty,
+                                dashCalendar: dashCalendar, dashMirror: dashMirror,
+                                screenWidth: screenWidth)
         }
     }
 
@@ -75,14 +142,23 @@ struct IslandMetrics {
     /// Every module is floored to `railFloor` — the rail renders on all of them.
     /// Empty states hug too: a near-empty module must not open as an oversized slab.
     private func expandedHull(for tab: IslandTab, shelfCount: Int, barItems: Int,
-                              todayCount: Int, clipsEmpty: Bool) -> CGSize {
+                              todayCount: Int, clipsEmpty: Bool,
+                              dashCalendar: Bool = false, dashMirror: Bool = false,
+                              screenWidth: CGFloat = .greatestFiniteMagnitude) -> CGSize {
         let clamped: (CGSize) -> CGSize = { s in
             CGSize(width: min(max(s.width, Self.railFloor), Self.maxHull.width),
                    height: min(s.height, Self.maxHull.height))
         }
         switch tab {
         case .media:
-            return clamped(CGSize(width: 430, height: 124))
+            // Solo media hugs to 430×124; with a calendar and/or mirror column it
+            // grows to the dashboard width (mediaDashboard is the shared truth).
+            let dash = Self.mediaDashboard(screenWidth: screenWidth,
+                                           wantCalendar: dashCalendar, wantMirror: dashMirror)
+            // A side column needs the taller body (a couple of event rows / the
+            // mirror tile); solo media keeps its compact 124.
+            let height: CGFloat = (dash.calendar || dash.mirror) ? 168 : 124
+            return clamped(CGSize(width: dash.width, height: height))
         case .shelf:
             guard shelfCount > 0 else { return clamped(CGSize(width: 430, height: 100)) }
             // 76pt per tile cell + room for the AirDrop pad; clamps to the max hull.

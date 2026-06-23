@@ -175,6 +175,49 @@ final class IslandMetricsTests: XCTestCase {
         XCTAssertLessThan(m.hullSize(phase: .expanded, tab: .today, todayCount: 0).height,
                           m.hullSize(phase: .expanded, tab: .today, todayCount: 4).height)
     }
+
+    // MARK: - Media-tab "Home" dashboard
+
+    func testMediaDashboardGrowsWithColumnsAndStaysWithinMaxHull() {
+        let wide: CGFloat = 1512   // a notched MacBook
+        // No side columns → the solo media hull, byte-for-byte unchanged.
+        XCTAssertEqual(m.hullSize(phase: .expanded, tab: .media), CGSize(width: 430, height: 124))
+
+        let mirrorOnly = m.hullSize(phase: .expanded, tab: .media, dashMirror: true, screenWidth: wide)
+        let calOnly = m.hullSize(phase: .expanded, tab: .media, dashCalendar: true, screenWidth: wide)
+        let both = m.hullSize(phase: .expanded, tab: .media,
+                              dashCalendar: true, dashMirror: true, screenWidth: wide)
+        // Each added column makes the media tab WIDER than solo, and two beats one.
+        XCTAssertGreaterThan(mirrorOnly.width, 430)
+        XCTAssertGreaterThan(calOnly.width, 430)
+        XCTAssertGreaterThan(both.width, calOnly.width)
+        XCTAssertGreaterThan(both.width, mirrorOnly.width)
+        // A side column also grows the body taller (event rows / mirror tile).
+        XCTAssertGreaterThan(both.height, 124)
+        // The pre-grown panel invariant: the widest dashboard still fits the max hull.
+        XCTAssertLessThanOrEqual(both.width, IslandMetrics.maxHull.width)
+        XCTAssertLessThanOrEqual(both.height, IslandMetrics.maxHull.height)
+    }
+
+    func testMediaDashboardDropsColumnsWhenTheScreenIsTooNarrow() {
+        // A cramped width that fits media + calendar but not the mirror too: the
+        // dashboard sheds the mirror (the cheaper-to-lose column) before the
+        // calendar, and never grows past what the screen can host.
+        let narrow: CGFloat = 620
+        let both = m.hullSize(phase: .expanded, tab: .media,
+                              dashCalendar: true, dashMirror: true, screenWidth: narrow)
+        XCTAssertLessThanOrEqual(both.width, narrow - 48,
+                                 "dashboard never grows past what the screen can host")
+        let decision = IslandMetrics.mediaDashboard(screenWidth: narrow,
+                                                    wantCalendar: true, wantMirror: true)
+        XCTAssertTrue(decision.calendar, "calendar survives — it carries information")
+        XCTAssertFalse(decision.mirror, "mirror drops first on a tight screen")
+
+        // A truly tiny screen falls all the way back to solo media (430 floor).
+        let tiny = m.hullSize(phase: .expanded, tab: .media,
+                              dashCalendar: true, dashMirror: true, screenWidth: 300)
+        XCTAssertEqual(tiny.width, IslandMetrics.railFloor)
+    }
 }
 
 final class MediaRemoteStreamTests: XCTestCase {

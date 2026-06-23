@@ -39,13 +39,54 @@ struct ExpandedIsland: View {
     @ViewBuilder private var moduleBody: some View {
         switch state.tab {
         case .shelf: ShelfView()
-        case .media: MediaView(media: state.media, artworkNS: artworkNS)
+        case .media: MediaDashboard(geometry: geometry, artworkNS: artworkNS)
         case .clipboard: ClipboardView(history: state.clipboard)
         case .today: TodayView(model: state.today, pomodoro: state.pomodoro)
         case .shortcuts: DoView(model: state.shortcuts)
         case .cam: CamView()
         case .bar: BarView(model: state.menuBar, geometry: geometry)
         }
+    }
+}
+
+/// The media tab's expanded "Home" layout: the now-playing module always, plus —
+/// when enabled and there's room on this screen — a compact calendar column and a
+/// mirror column beside it, hairline-divided. The COLUMN SET and the hull WIDTH come
+/// from the same pure decision (`IslandMetrics.mediaDashboard`) the hull math uses,
+/// so the composed content always exactly fills the hull (no clip, no dead space).
+/// With both gates off this collapses to just `MediaView` at the original 430 hull.
+struct MediaDashboard: View {
+    let geometry: NotchGeometry
+    var artworkNS: Namespace.ID
+    @EnvironmentObject var state: IslandState
+
+    var body: some View {
+        let dash = IslandMetrics.mediaDashboard(
+            screenWidth: geometry.screen.width,
+            wantCalendar: state.dashWantsCalendar,
+            wantMirror: state.dashWantsMirror)
+
+        let hasColumn = dash.calendar || dash.mirror
+        HStack(spacing: IslandMetrics.dashColumnGap) {
+            // Media keeps its full body when solo; shares a fixed slice once a side
+            // column joins (widths mirror IslandMetrics.dash* so nothing clips).
+            MediaView(media: state.media, artworkNS: artworkNS)
+                .frame(maxWidth: hasColumn ? IslandMetrics.dashMediaWidth : .infinity)
+
+            if dash.calendar {
+                Divider().overlay(Island.hairline)
+                CompactCalendarColumn(model: state.today)
+                    .frame(width: IslandMetrics.dashCalendarWidth)
+            }
+            if dash.mirror {
+                Divider().overlay(Island.hairline)
+                // Reuse the live mirror module as-is: it fills the space it's given
+                // and owns its own camera lifecycle (green dot tracks this tile).
+                CamView()
+                    .frame(width: IslandMetrics.dashMirrorWidth)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
 }
 

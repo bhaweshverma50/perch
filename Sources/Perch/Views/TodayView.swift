@@ -106,6 +106,69 @@ struct TodayView: View {
     }
 }
 
+// MARK: - Compact calendar column (media-tab "Home" dashboard)
+
+/// A narrow, glanceable calendar column for the media tab's dashboard: a weekday +
+/// date header, then the next couple of events. NOT the full Today module — the
+/// dashboard calendar is a peek, so it drops the Focus row and shows fewer rows.
+/// Reuses `EventRow`/`TodayModel.rows` so there's one event-row implementation.
+struct CompactCalendarColumn: View {
+    @ObservedObject var model: TodayModel
+    /// Captured once so the header, row layout, and countdowns share one instant.
+    private let now = Date()
+
+    /// The dashboard body is short — two rows read cleanly at this width.
+    private static let maxRows = 2
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            header
+            if model.accessDenied {
+                caption("Enable Calendar access", symbol: "calendar.badge.exclamationmark")
+            } else {
+                let rows = Array(TodayModel.rows(for: model.events, now: now).prefix(Self.maxRows))
+                if rows.isEmpty {
+                    caption("Nothing left today", symbol: "calendar")
+                } else {
+                    VStack(spacing: 5) {
+                        ForEach(rows) { event in
+                            EventRow(event: event, now: now)
+                        }
+                    }
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(.white)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .task { await model.refresh() }
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(now.formatted(.dateTime.weekday(.wide)))
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Island.secondary)
+            Text(now.formatted(.dateTime.month(.abbreviated).day()))
+                .font(.system(size: 15, weight: .semibold, design: .rounded))
+                .foregroundStyle(Island.primary)
+        }
+    }
+
+    private func caption(_ text: String, symbol: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: symbol)
+                .font(.system(size: 12))
+                .foregroundStyle(Island.tertiary)
+            Text(text)
+                .font(Island.caption)
+                .foregroundStyle(Island.secondary)
+                .lineLimit(2)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 /// Focus controls in the island's own chip language — native Aqua `.bordered`
 /// buttons clashed with every other control in the hull.
 private struct FocusChip: View {

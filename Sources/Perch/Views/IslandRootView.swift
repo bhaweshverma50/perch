@@ -28,7 +28,10 @@ struct IslandRootView: View {
                          barItems: state.menuBar.visible.count + state.menuBar.hidden.count,
                          mediaActive: state.mediaPresent,
                          todayCount: state.today.events.count,
-                         clipsEmpty: state.clipboard.items.isEmpty)
+                         clipsEmpty: state.clipboard.items.isEmpty,
+                         dashCalendar: state.dashWantsCalendar,
+                         dashMirror: state.dashWantsMirror,
+                         screenWidth: geometry.screen.width)
     }
 
     var body: some View {

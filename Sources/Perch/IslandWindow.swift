@@ -65,7 +65,10 @@ final class IslandWindowController {
                          barItems: state.menuBar.visible.count + state.menuBar.hidden.count,
                          mediaActive: state.mediaPresent,
                          todayCount: state.today.events.count,
-                         clipsEmpty: state.clipboard.items.isEmpty)
+                         clipsEmpty: state.clipboard.items.isEmpty,
+                         dashCalendar: state.dashWantsCalendar,
+                         dashMirror: state.dashWantsMirror,
+                         screenWidth: geometry.screen.width)
     }
 
     /// Wired by the app delegate: displays changed in a way that moves the notch —
