@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// A polished empty-state: a gently animated glyph (or, optionally, a Lottie loop)
-/// above a title and an optional hint. Replaces the ad-hoc `EmptyHint`, keeping the
-/// same one-size/one-style discipline but adding subtle, tasteful motion so an empty
-/// module reads as "calm and ready" rather than "broken".
+/// A polished empty-state: a gently animated glyph above a title and an optional
+/// hint. Replaces the ad-hoc `EmptyHint`, keeping the same one-size/one-style
+/// discipline but adding subtle, tasteful motion so an empty module reads as
+/// "calm and ready" rather than "broken".
 ///
 /// Motion: the symbol drifts up a hair and brightens on a slow ease, settling back —
 /// a breathing float, never a bounce. Degrades to stillness under Reduce Motion.
@@ -11,17 +11,6 @@ struct EmptyState: View {
     let symbol: String
     let title: String
     var hint: String?
-
-    /// Optional Lottie loop to use instead of the SF Symbol. Wired but unused today —
-    /// no clean asset ships yet, so every call site uses the native symbol path. A
-    /// permissively-licensed loop dropped into the bundle can opt in here later
-    /// without touching any call site's layout.
-    var lottie: LottieSource?
-
-    struct LottieSource {
-        let name: String
-        var bundle: Bundle = .main
-    }
 
     var body: some View {
         VStack(spacing: 6) {
@@ -42,14 +31,8 @@ struct EmptyState: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    @ViewBuilder
     private var glyph: some View {
-        if let lottie {
-            LottiePlayer(source: .named(lottie.name, bundle: lottie.bundle))
-                .frame(width: 36, height: 36)
-        } else {
-            FloatingSymbol(symbol: symbol)
-        }
+        FloatingSymbol(symbol: symbol)
     }
 }
 

@@ -6,15 +6,9 @@ let package = Package(
     platforms: [
         .macOS(.v14)
     ],
-    dependencies: [
-        .package(url: "https://github.com/airbnb/lottie-spm.git", from: "4.5.0")
-    ],
     targets: [
         .executableTarget(
             name: "Perch",
-            dependencies: [
-                .product(name: "Lottie", package: "lottie-spm")
-            ],
             path: "Sources/Perch",
             exclude: ["Resources/Info.plist"],
             // Bare SPM executables have no Info.plist — but EventKit/AVFoundation
