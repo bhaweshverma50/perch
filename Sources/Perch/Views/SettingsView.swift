@@ -102,6 +102,9 @@ struct SettingsView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
+                    SettingsNotchPreview(section: section, settings: settings)
+                        .frame(maxWidth: .infinity)
+                        .padding(.bottom, 8)
                     panel
                 }
                 .padding(.horizontal, 28)
