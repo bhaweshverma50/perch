@@ -29,11 +29,22 @@ enum Motion {
     /// Spring for a phase transition. `reduceMotion` degrades to a quick fade-rate
     /// ease so the island still works for vestibular-sensitive users.
     static func phase(from old: IslandPhase, to new: IslandPhase) -> Animation {
-        guard !reduceMotion else { return .easeOut(duration: 0.18) }
+        guard !reduceMotion else { return reduced }
         if new == .expanded { return open }
         if old == .expanded { return close }
         return resting
     }
+
+    /// The same fade-rate ease `phase` falls back to. Tab morphs and resting-hull
+    /// republishes route through this too, so Reduce Motion degrades EVERY hull
+    /// transaction to a cross-fade (spec §5), not just phase changes.
+    static let reduced = Animation.easeOut(duration: 0.18)
+
+    /// Hull morph for a module-to-module tab switch — degrades under Reduce Motion.
+    static var tabMorph: Animation { reduceMotion ? reduced : morph }
+
+    /// Resting-hull republish (in-phase growth, resting surface swaps) — degrades too.
+    static var restingMorph: Animation { reduceMotion ? reduced : resting }
 
     static var reduceMotion: Bool {
         NSWorkspace.shared.accessibilityDisplayShouldReduceMotion

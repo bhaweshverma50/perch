@@ -240,7 +240,7 @@ final class IslandState: ObservableObject {
     /// phase hook even without a phase change: the resting HULL can grow within
     /// a phase (HUD-only compact → media compact) and the panel must keep up.
     private func restingChanged() {
-        withAnimation(Motion.resting) { objectWillChange.send() }
+        withAnimation(Motion.restingMorph) { objectWillChange.send() }
         guard phase != .expanded else { return }
         setPhase(restingPhase)
         onPhaseChange?(phase)
@@ -336,7 +336,7 @@ final class IslandState: ObservableObject {
     /// swipes both come through here so motion policy lives in one place.
     func selectTab(_ newTab: IslandTab) {
         guard tab != newTab else { return }
-        withAnimation(Motion.morph) { tab = newTab }
+        withAnimation(Motion.tabMorph) { tab = newTab }
     }
 
     /// Swipe navigation: step through the rail (wrapping). A non-rail surface
