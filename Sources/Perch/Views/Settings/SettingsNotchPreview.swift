@@ -202,8 +202,8 @@ struct SettingsNotchPreview: View {
         if settings.idleFaceEnabled {
             HStack(spacing: 9) {
                 Capsule().fill(.white).frame(width: 8, height: 10)
-                Capsule().fill(.white).frame(width: 8, height: 10)
                 smile
+                Capsule().fill(.white).frame(width: 8, height: 10)
             }
         } else {
             Color.clear
@@ -215,7 +215,6 @@ struct SettingsNotchPreview: View {
         SmileArc()
             .stroke(.white, style: StrokeStyle(lineWidth: 2, lineCap: .round))
             .frame(width: 18, height: 9)
-            .padding(.leading, 3)
     }
 
     // MARK: - Shared building blocks
