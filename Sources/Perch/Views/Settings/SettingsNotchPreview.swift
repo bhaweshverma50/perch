@@ -329,15 +329,5 @@ private struct BottomRoundedRect: InsettableShape {
     }
 }
 
-/// A shallow upturned arc — the idle face's smile.
-private struct SmileArc: Shape {
-    func path(in rect: CGRect) -> Path {
-        var p = Path()
-        p.move(to: CGPoint(x: rect.minX, y: rect.minY))
-        p.addQuadCurve(
-            to: CGPoint(x: rect.maxX, y: rect.minY),
-            control: CGPoint(x: rect.midX, y: rect.maxY * 1.6)
-        )
-        return p
-    }
-}
+// `SmileArc` (the idle face's smile) now lives in `IdleFace.swift` — shared so the
+// live notch face and this static reference never drift.

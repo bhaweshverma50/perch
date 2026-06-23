@@ -130,6 +130,12 @@ struct IslandRootView: View {
                 .frame(width: hull(for: .minimal).width,
                        height: hull(for: .minimal).height, alignment: .bottom)
                 .transition(.opacity.animation(Motion.contentIn))
+        } else if state.settings.idleFaceEnabled {
+            // Truly idle and nothing else going on: the little blinking face. Built
+            // only when the setting is on (gated here, not inside the view).
+            IdleFace(notchCenter: idleFaceCenter)
+                .frame(width: hull(for: .idle).width,
+                       height: hull(for: .idle).height)
         } else if geometry.isSynthetic {
             // On notchless displays a faint grabber marks the synthetic pill.
             Capsule()
@@ -138,6 +144,14 @@ struct IslandRootView: View {
                 .frame(width: hull(for: .idle).width,
                        height: hull(for: .idle).height)
         }
+    }
+
+    /// The notch center in global (bottom-left-origin) screen coords — the anchor
+    /// the idle face's eyes glance away from, in the same space as
+    /// `NSEvent.mouseLocation`.
+    private var idleFaceCenter: CGPoint {
+        CGPoint(x: geometry.screen.midX,
+                y: geometry.screen.maxY - geometry.notchHeight / 2)
     }
 
     private func shadowOpacity(for phase: IslandPhase) -> Double {
