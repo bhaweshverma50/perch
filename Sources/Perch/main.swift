@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var hotKey: HotKey?
     private let settingsWindow = SettingsWindowController()
     private let onboardingWindow = OnboardingWindowController()
+    private let whatsNewWindow = WhatsNewWindowController()
     private let state = IslandState()
     private var bag = Set<AnyCancellable>()
 
@@ -29,11 +30,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         presentLaunchSurfaces()
     }
 
-    /// First-run onboarding takes precedence on launch (gated on `didOnboard`).
+    /// First-run onboarding takes precedence; only once the user has onboarded do we
+    /// run the WhatsNew check — so the two never double-pop on a fresh install.
     private func presentLaunchSurfaces() {
         if !AppSettings.shared.didOnboard {
+            onboardingWindow.onClose = { [weak self] in self?.maybeShowWhatsNew() }
             onboardingWindow.show()
+        } else {
+            maybeShowWhatsNew()
         }
+    }
+
+    private func maybeShowWhatsNew() {
+        guard AppVersion.shouldShowWhatsNew(current: AppVersion.current,
+                                            lastSeen: AppSettings.shared.lastSeenVersion) else { return }
+        whatsNewWindow.show()
     }
 
     /// (Re)create the island window — at launch and whenever the screen layout

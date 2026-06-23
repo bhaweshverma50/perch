@@ -591,3 +591,40 @@ final class HUDDeviceIconTests: XCTestCase {
                                        name: "Some Device"), "speaker.wave.2")
     }
 }
+
+final class AppVersionTests: XCTestCase {
+    func testFirstRunNeverShowsWhatsNew() {
+        // A fresh install has no lastSeen — onboarding owns that launch.
+        XCTAssertFalse(AppVersion.shouldShowWhatsNew(current: "0.3.0", lastSeen: nil))
+    }
+
+    func testUpgradeShowsWhatsNew() {
+        XCTAssertTrue(AppVersion.shouldShowWhatsNew(current: "0.3.0", lastSeen: "0.2.0"))
+        XCTAssertTrue(AppVersion.shouldShowWhatsNew(current: "0.10.0", lastSeen: "0.9.0"),
+                      "numeric compare: 0.10 beats 0.9, not lexical")
+        XCTAssertTrue(AppVersion.shouldShowWhatsNew(current: "1.0.0", lastSeen: "0.9.9"))
+    }
+
+    func testSameVersionDoesNotShow() {
+        XCTAssertFalse(AppVersion.shouldShowWhatsNew(current: "0.3.0", lastSeen: "0.3.0"))
+        // Trailing-zero equivalence: 0.3 == 0.3.0.
+        XCTAssertFalse(AppVersion.shouldShowWhatsNew(current: "0.3", lastSeen: "0.3.0"))
+    }
+
+    func testDowngradeDoesNotShow() {
+        // A user on a newer build than the stamp shouldn't see an old note.
+        XCTAssertFalse(AppVersion.shouldShowWhatsNew(current: "0.2.0", lastSeen: "0.3.0"))
+    }
+
+    func testPrereleaseSuffixOrdersBelowRelease() {
+        // 1.0 (numeric) outranks 1.0-beta (text component) → upgrading shows.
+        XCTAssertTrue(AppVersion.shouldShowWhatsNew(current: "1.0", lastSeen: "1.0-beta"))
+        XCTAssertFalse(AppVersion.shouldShowWhatsNew(current: "1.0-beta", lastSeen: "1.0"))
+    }
+
+    func testCurrentFallsBackToConstantWhenBundleEmpty() {
+        // In the test/bare-SPM context there's no populated bundle plist, so we land
+        // on the tracked constant rather than an empty string.
+        XCTAssertFalse(AppVersion.current.isEmpty)
+    }
+}
