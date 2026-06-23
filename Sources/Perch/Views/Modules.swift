@@ -8,7 +8,7 @@ struct ShelfView: View {
 
     var body: some View {
         if state.shelf.isEmpty {
-            EmptyHint(symbol: "tray.and.arrow.down", text: "Drop files here to stash them")
+            EmptyState(symbol: "tray.and.arrow.down", title: "Drop files here to stash them")
         } else {
             HStack(spacing: 10) {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -193,8 +193,8 @@ struct BarView: View {
         Group {
             if model.needsScreenRecording {
                 VStack(spacing: 8) {
-                    EmptyHint(symbol: "rectangle.dashed.badge.record",
-                              text: "Perch needs Screen Recording access to mirror the menu bar")
+                    EmptyState(symbol: "rectangle.dashed.badge.record",
+                               title: "Perch needs Screen Recording access to mirror the menu bar")
                     Button("Allow in System Settings") { model.requestScreenRecording() }
                         .buttonStyle(.borderedProminent)
                         .controlSize(.small)
@@ -320,16 +320,16 @@ struct ClipboardView: View {
 
     var body: some View {
         if !state.settings.clipboardEnabled {
-            EmptyHint(symbol: "doc.on.clipboard",
-                      text: "Clipboard history is off — enable it in Settings")
+            EmptyState(symbol: "doc.on.clipboard",
+                       title: "Clipboard history is off — enable it in Settings")
         } else if history.items.isEmpty {
-            EmptyHint(symbol: "doc.on.clipboard", text: "Copy some text — it shows up here")
+            EmptyState(symbol: "doc.on.clipboard", title: "Copy some text — it shows up here")
         } else {
             VStack(spacing: 7) {
                 ClipSearchField(query: $query)
                 let rows = filtered
                 if rows.isEmpty {
-                    EmptyHint(symbol: "magnifyingglass", text: "No clips match “\(query)”")
+                    EmptyState(symbol: "magnifyingglass", title: "No clips match “\(query)”")
                 } else {
                     ScrollView(showsIndicators: false) {
                         VStack(spacing: 4) {
@@ -426,12 +426,12 @@ private struct ClipRow: View {
                             .transition(.opacity)
                     } else if hovering {
                         HStack(spacing: 2) {
-                            ClipRowAction(symbol: item.pinned ? "pin.fill" : "pin",
-                                          tint: item.pinned ? Island.focus : Island.secondary,
-                                          label: item.pinned ? "Unpin" : "Pin",
-                                          action: onTogglePin)
-                            ClipRowAction(symbol: "trash", tint: Island.secondary,
-                                          label: "Delete", action: onDelete)
+                            HoverButton(symbol: item.pinned ? "pin.fill" : "pin",
+                                        tint: item.pinned ? Island.focus : Island.secondary,
+                                        help: item.pinned ? "Unpin" : "Pin",
+                                        action: onTogglePin)
+                            HoverButton(symbol: "trash", tint: Island.secondary,
+                                        help: "Delete", action: onDelete)
                         }
                         .transition(.opacity)
                     } else if item.pinned {
@@ -452,27 +452,6 @@ private struct ClipRow: View {
         .animation(.easeOut(duration: 0.12), value: hovering)
         .accessibilityLabel(Text(item.title.isEmpty ? "Empty clip" : item.title))
         .accessibilityHint(Text("Copies back to the clipboard"))
-    }
-}
-
-/// Small borderless icon button for a row's hover actions (no shared HoverButton yet).
-private struct ClipRowAction: View {
-    let symbol: String
-    let tint: Color
-    let label: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(tint)
-                .frame(width: 22, height: 22)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(IslandIconStyle())
-        .help(label)
-        .accessibilityLabel(Text(label))
     }
 }
 

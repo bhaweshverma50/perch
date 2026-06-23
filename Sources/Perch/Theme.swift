@@ -120,23 +120,3 @@ struct IslandIconStyle: ButtonStyle {
             .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
     }
 }
-
-/// Unified empty state: one glyph size, one text style, one layout for every module.
-struct EmptyHint: View {
-    let symbol: String
-    let text: String
-
-    var body: some View {
-        VStack(spacing: 6) {
-            Image(systemName: symbol)
-                .font(.system(size: 20))
-                .foregroundStyle(Island.tertiary)
-            Text(text)
-                .font(Island.caption)
-                .foregroundStyle(Island.secondary)
-                .multilineTextAlignment(.center)
-        }
-        .padding(.horizontal, 16)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}

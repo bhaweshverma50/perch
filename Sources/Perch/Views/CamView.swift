@@ -62,7 +62,7 @@ struct CamView: View {
     }
 
     private func hint(_ text: String, symbol: String) -> some View {
-        EmptyHint(symbol: symbol, text: text)
+        EmptyState(symbol: symbol, title: text)
     }
 }
 

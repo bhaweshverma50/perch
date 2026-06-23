@@ -19,8 +19,8 @@ struct DoView: View {
     var body: some View {
         Group {
             if model.names.isEmpty {
-                EmptyHint(symbol: "wand.and.stars",
-                          text: "No Shortcuts yet — create one in the Shortcuts app")
+                EmptyState(symbol: "wand.and.stars",
+                           title: "No Shortcuts yet — create one in the Shortcuts app")
             } else {
                 ScrollView(showsIndicators: false) {
                     LazyVGrid(columns: columns, spacing: 10) {
