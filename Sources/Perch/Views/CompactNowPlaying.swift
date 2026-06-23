@@ -64,9 +64,7 @@ struct CompactNowPlaying: View {
                         .id(marqueeText)   // recreate per track → scroll restarts cleanly
                 }
                 if let pill = transientPill {
-                    pill
-                        .transition(.offset(y: -6).combined(with: .opacity)
-                            .animation(Motion.pillIn))
+                    pill.transition(pillTransition)
                 }
             }
             .frame(height: 26)
@@ -75,6 +73,18 @@ struct CompactNowPlaying: View {
             .animation(Motion.pillOut, value: power.event)
         }
         .padding(.top, 1)
+    }
+
+    /// Enter on pillIn (a touch of bounce announces the HUD), exit on the calmer
+    /// pillOut — its dedicated settle spring, matching the marquee cross-fade
+    /// underneath. Reduce Motion drops the 6pt rise for a plain opacity cross-fade.
+    private var pillTransition: AnyTransition {
+        guard !Motion.reduceMotion else {
+            return .opacity.animation(Motion.reduced)
+        }
+        return .asymmetric(
+            insertion: .offset(y: -6).combined(with: .opacity).animation(Motion.pillIn),
+            removal: .offset(y: -6).combined(with: .opacity).animation(Motion.pillOut))
     }
 
     /// Priority: brightness > volume > charge. A just-pressed brightness key wins
