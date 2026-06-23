@@ -22,29 +22,33 @@ struct CompactNowPlaying: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                // Left wing — artwork against the shoulder (empty when the compact
-                // hull was woken by a transient pill with no music).
+                // Left wing — artwork hugging the shoulder, with a soft album-art glow
+                // behind it (empty when the compact hull was woken by a transient pill
+                // with no music). Right-aligned so it kisses the notch's left edge.
                 HStack {
                     Spacer()
                     if mediaPresent {
-                        ArtworkThumb(image: media.artwork, size: 24, corner: 6)
+                        CompactArtwork(image: media.artwork, playing: media.isPlaying)
                             .matchedGeometryEffect(id: "media.art", in: artworkNS)
                     }
                 }
-                .padding(.trailing, 8)
+                .padding(.trailing, 10)
 
                 Color.clear.frame(width: notchWidth, height: 1)   // ← hardware notch
 
-                // Right wing — EQ, plus status dots (focus / privacy) at the edge.
+                // Right wing — EQ hugging the shoulder (mirrors the art's inset for a
+                // balanced, symmetric frame around the cutout), with status dots
+                // (focus / privacy) tucked at the far edge.
                 HStack(spacing: 0) {
                     if mediaPresent {
                         EQBars(animating: media.isPlaying)
-                            .padding(.leading, 8)
+                            .padding(.leading, 10)
                     }
-                    Spacer()
-                    HStack(spacing: 4) {
+                    Spacer(minLength: 6)
+                    HStack(spacing: 5) {
                         if pomodoro.isActive {
                             Circle().fill(Island.focus).frame(width: 6, height: 6)
+                                .shadow(color: Island.focus.opacity(0.6), radius: 2)
                         }
                         PrivacyDots(mic: avActivity.micActive, cam: avActivity.camActive)
                     }
@@ -250,34 +254,93 @@ struct ArtworkThumb: View {
     }
 }
 
-/// Four dancing bars while playing; settles low when paused. Runs at display
-/// cadence — the per-bar math is four sin() calls, and ~11fps stepping read as
-/// cheap. Respects Reduce Motion (static medium bars).
+/// Compact-phase album art with a soft "lighting" glow: a blurred, low-opacity copy
+/// of the same artwork blooms behind the rounded thumb so the art feels alive while
+/// music plays (the boring.notch touch, reimplemented). The art gently scales up on
+/// play. Both the bloom and the scale honor Reduce Motion — no pulsing, no growth.
+struct CompactArtwork: View {
+    let image: NSImage?
+    let playing: Bool
+
+    private static let size: CGFloat = 26
+    private static let corner: CGFloat = 7
+
+    var body: some View {
+        ZStack {
+            // Lighting bloom — only when there's real artwork AND music is playing.
+            // A blurred, scaled, dimmed copy of the art reading as colored light
+            // spilling out from behind the thumb. Reduce Motion keeps it static.
+            if let image, playing {
+                Image(nsImage: image)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+                    .frame(width: Self.size, height: Self.size)
+                    .clipShape(RoundedRectangle(cornerRadius: Self.corner, style: .continuous))
+                    .scaleEffect(1.35)
+                    .blur(radius: 11)
+                    .opacity(0.55)
+                    .transition(.opacity)
+            }
+
+            ArtworkThumb(image: image, size: Self.size, corner: Self.corner)
+                // A touch of bloom-shadow grounds the thumb even without artwork.
+                .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
+                // Gentle scale-on-play (boring.notch's 0.85 idle / 1.0 playing), kept
+                // subtle here. Reduce Motion holds it at full size — no growth.
+                .scaleEffect(scale)
+                .animation(Motion.reduceMotion ? nil : .spring(response: 0.4, dampingFraction: 0.7),
+                           value: playing)
+        }
+        .frame(width: Self.size, height: Self.size)
+        .animation(Motion.reduceMotion ? nil : .easeInOut(duration: 0.45), value: playing)
+    }
+
+    private var scale: CGFloat {
+        if Motion.reduceMotion { return 1 }
+        return playing ? 1 : 0.9
+    }
+}
+
+/// Four dancing bars while playing; settles to a calm low rest when paused. Tinted
+/// from the Island white hierarchy so it reads as one family with the art and dots.
+/// Runs at 30fps — the per-bar math is four sin() calls. Respects Reduce Motion
+/// (static medium bars).
 struct EQBars: View {
     var animating: Bool
 
+    // Sizing/spacing constants so the visualizer reads as deliberate, not ad-hoc —
+    // balanced against the 26pt art on the opposite shoulder.
+    private static let barWidth: CGFloat = 2.5
+    private static let barSpacing: CGFloat = 2.5
+    private static let maxHeight: CGFloat = 15
+    private static let restHeight: CGFloat = 3
+
     var body: some View {
         if Motion.reduceMotion {
-            bars { _ in 8 }
+            // Static, gently staggered bars — no pulsing for vestibular-sensitive users.
+            bars { bar in 6 + CGFloat(bar % 2) * 4 }
         } else {
-            // 30fps: the eased waveform reads as fluid on 16pt bars at a quarter
-            // of the display-rate redraw cost (this runs whenever music plays).
+            // 30fps: the eased waveform reads as fluid at a quarter of the display-rate
+            // redraw cost (this runs whenever music plays). Paused → bars hold at rest.
             TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !animating)) { ctx in
                 let t = ctx.date.timeIntervalSinceReferenceDate
-                bars { bar in animating ? barHeight(t: t, bar: bar) : 4 }
+                bars { bar in animating ? barHeight(t: t, bar: bar) : Self.restHeight }
             }
         }
     }
 
     private func bars(_ height: @escaping (Int) -> CGFloat) -> some View {
-        HStack(alignment: .bottom, spacing: 3) {
+        HStack(alignment: .center, spacing: Self.barSpacing) {
             ForEach(0..<4, id: \.self) { bar in
                 Capsule()
-                    .fill(.white.opacity(0.85))
-                    .frame(width: 3, height: height(bar))
+                    .fill(Island.primary)
+                    .frame(width: Self.barWidth, height: height(bar))
             }
         }
-        .frame(height: 16, alignment: .bottom)
+        // Center-aligned so bars grow symmetrically from the midline (a level meter,
+        // not a bottom-anchored sprout) — calmer and more balanced beside the art.
+        .frame(height: Self.maxHeight, alignment: .center)
+        .animation(animating ? nil : .easeOut(duration: 0.25), value: animating)
     }
 
     private func barHeight(t: Double, bar: Int) -> CGFloat {
@@ -285,7 +348,7 @@ struct EQBars: View {
         // phase offsets so they never move in lockstep.
         let phase = t * (3.1 + Double(bar) * 1.1) + Double(bar) * 1.3
         let wave = 0.5 + 0.5 * sin(phase) * sin(phase * 0.37 + Double(bar))
-        return 4 + 12 * CGFloat(wave)
+        return Self.restHeight + (Self.maxHeight - Self.restHeight) * CGFloat(wave)
     }
 }
 
@@ -334,9 +397,11 @@ struct MarqueeText: View {
     }
 
     private var marqueeLabel: some View {
+        // Smaller, lighter weight than the old 11/medium — a quiet caption under the
+        // cutout, not the loudest thing in the compact. The art + EQ carry the energy.
         Text(text)
-            .font(.system(size: 11, weight: .medium))
-            .foregroundStyle(.white.opacity(0.9))
+            .font(.system(size: 10.5, weight: .regular))
+            .foregroundStyle(Island.secondary)
             .lineLimit(1)
             .fixedSize()
             .background(
