@@ -592,6 +592,72 @@ final class HUDDeviceIconTests: XCTestCase {
     }
 }
 
+final class CameraInUseFilterTests: XCTestCase {
+    func testBuiltInRunningCountsAsInUse() {
+        XCTAssertTrue(AVActivityMonitor.isRealCameraInUse(devices: [
+            (transportType: kAudioDeviceTransportTypeBuiltIn, running: true),
+        ]), "the FaceTime HD camera is real — green dot is correct here")
+    }
+
+    func testUSBRunningCountsAsInUse() {
+        XCTAssertTrue(AVActivityMonitor.isRealCameraInUse(devices: [
+            (transportType: kAudioDeviceTransportTypeUSB, running: true),
+        ]), "external USB webcams are real capture devices")
+    }
+
+    func testVirtualRunningDoesNotCount() {
+        // OBS / Snap / DAL plug-in cameras advertise the 'virt' transport — the
+        // original false-positive that lit the dot with no real camera on.
+        XCTAssertFalse(AVActivityMonitor.isRealCameraInUse(devices: [
+            (transportType: kAudioDeviceTransportTypeVirtual, running: true),
+        ]), "virtual cameras must never light the in-use dot")
+    }
+
+    func testContinuityRunningDoesNotCount() {
+        // iPhone Continuity Camera — wired and wireless variants both excluded.
+        XCTAssertFalse(AVActivityMonitor.isRealCameraInUse(devices: [
+            (transportType: kAudioDeviceTransportTypeContinuityCaptureWireless, running: true),
+        ]))
+        XCTAssertFalse(AVActivityMonitor.isRealCameraInUse(devices: [
+            (transportType: kAudioDeviceTransportTypeContinuityCaptureWired, running: true),
+        ]))
+    }
+
+    func testNothingRunningIsNotInUse() {
+        XCTAssertFalse(AVActivityMonitor.isRealCameraInUse(devices: [
+            (transportType: kAudioDeviceTransportTypeBuiltIn, running: false),
+            (transportType: kAudioDeviceTransportTypeUSB, running: false),
+        ]), "no device running → no dot, regardless of transport")
+    }
+
+    func testMixedRealOffVirtualOnIsNotInUse() {
+        // The exact failing scenario: real camera idle, a virtual cam streaming.
+        XCTAssertFalse(AVActivityMonitor.isRealCameraInUse(devices: [
+            (transportType: kAudioDeviceTransportTypeBuiltIn, running: false),
+            (transportType: kAudioDeviceTransportTypeVirtual, running: true),
+        ]), "a running virtual cam alongside an idle real cam must NOT light the dot")
+    }
+
+    func testMixedRealOnVirtualOnIsInUse() {
+        // If a real camera IS running, the dot is correct even with a virtual cam too.
+        XCTAssertTrue(AVActivityMonitor.isRealCameraInUse(devices: [
+            (transportType: kAudioDeviceTransportTypeVirtual, running: true),
+            (transportType: kAudioDeviceTransportTypeBuiltIn, running: true),
+        ]))
+    }
+
+    func testUnknownTransportRunningDoesNotCount() {
+        // Unreadable / unknown transport → err toward NOT counting (avoid false green).
+        XCTAssertFalse(AVActivityMonitor.isRealCameraInUse(devices: [
+            (transportType: kAudioDeviceTransportTypeUnknown, running: true),
+        ]))
+    }
+
+    func testEmptyDeviceListIsNotInUse() {
+        XCTAssertFalse(AVActivityMonitor.isRealCameraInUse(devices: []))
+    }
+}
+
 final class AppVersionTests: XCTestCase {
     func testFirstRunNeverShowsWhatsNew() {
         // A fresh install has no lastSeen — onboarding owns that launch.

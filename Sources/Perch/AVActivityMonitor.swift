@@ -83,7 +83,36 @@ final class AVActivityMonitor: ObservableObject {
         if camActive != active { camActive = active }
     }
 
-    /// True when any CMIO video device reports "running somewhere" (the green dot).
+    /// Transport types we trust as a REAL capture camera. CMIO's
+    /// `kCMIODevicePropertyTransportType` is a UInt32 that reuses the IOKit /
+    /// CoreAudio four-char transport codes (per the header: "Constants for some of
+    /// the values for this property can be found in <IOKit/audio/IOAudioTypes.h>").
+    ///
+    /// This is a conservative INCLUDE-list: physically-wired capture devices only.
+    /// Everything else is excluded — virtual/DAL plug-ins (OBS, Snap, etc.),
+    /// Continuity Capture (iPhone, advertised wired OR wireless), AirPlay, aggregate
+    /// devices, Bluetooth, and Unknown — because those are exactly the sources that
+    /// light the green dot while the user's real camera is off. A missed real-camera
+    /// dot is a far smaller sin than a stuck false one, so unknown ⇒ not counted.
+    nonisolated static let realCameraTransports: Set<UInt32> = [
+        UInt32(kAudioDeviceTransportTypeBuiltIn),      // 'bltn' — FaceTime HD camera
+        UInt32(kAudioDeviceTransportTypeUSB),          // 'usb ' — most external webcams
+        UInt32(kAudioDeviceTransportTypeThunderbolt),  // 'thun' — Studio Display, eGPU cams
+        UInt32(kAudioDeviceTransportTypePCI),          // 'pci ' — internal capture cards
+        UInt32(kAudioDeviceTransportTypeFireWire),     // '1394' — legacy capture rigs
+    ]
+
+    /// Pure decision: is a REAL camera in use? Given each device's transport type and
+    /// running state, returns true only if at least one device is BOTH running AND on
+    /// a trusted real-camera transport. Virtual / Continuity / AirPlay devices are
+    /// ignored even when they report running — that's the false-green-dot fix.
+    nonisolated static func isRealCameraInUse(devices: [(transportType: UInt32, running: Bool)]) -> Bool {
+        devices.contains { $0.running && realCameraTransports.contains($0.transportType) }
+    }
+
+    /// True when any REAL CMIO capture device reports "running somewhere" (the green
+    /// dot). Enumerates every CMIO video device, reads its transport type + running
+    /// state, then defers the include/exclude call to the pure `isRealCameraInUse`.
     nonisolated private static func anyCameraRunning() -> Bool {
         var address = CMIOObjectPropertyAddress(
             mSelector: CMIOObjectPropertySelector(kCMIOHardwarePropertyDevices),
@@ -102,14 +131,25 @@ final class AVActivityMonitor: ObservableObject {
             mSelector: CMIOObjectPropertySelector(kCMIODevicePropertyDeviceIsRunningSomewhere),
             mScope: CMIOObjectPropertyScope(kCMIOObjectPropertyScopeGlobal),
             mElement: CMIOObjectPropertyElement(kCMIOObjectPropertyElementMain))
+        var transportAddress = CMIOObjectPropertyAddress(
+            mSelector: CMIOObjectPropertySelector(kCMIODevicePropertyTransportType),
+            mScope: CMIOObjectPropertyScope(kCMIOObjectPropertyScopeGlobal),
+            mElement: CMIOObjectPropertyElement(kCMIOObjectPropertyElementMain))
+
+        var snapshot: [(transportType: UInt32, running: Bool)] = []
         for device in devices {
             var running: UInt32 = 0
-            var size = UInt32(MemoryLayout<UInt32>.size)
-            if CMIOObjectGetPropertyData(device, &runningAddress, 0, nil, size, &size, &running) == noErr,
-               running != 0 {
-                return true
-            }
+            var runSize = UInt32(MemoryLayout<UInt32>.size)
+            guard CMIOObjectGetPropertyData(device, &runningAddress, 0, nil, runSize, &runSize, &running) == noErr else { continue }
+
+            // Read the transport type; if it can't be read, fall back to Unknown so the
+            // pure filter excludes it (avoids a false positive on an unreadable device).
+            var transport: UInt32 = UInt32(kAudioDeviceTransportTypeUnknown)
+            var transportSize = UInt32(MemoryLayout<UInt32>.size)
+            _ = CMIOObjectGetPropertyData(device, &transportAddress, 0, nil,
+                                          transportSize, &transportSize, &transport)
+            snapshot.append((transportType: transport, running: running != 0))
         }
-        return false
+        return isRealCameraInUse(devices: snapshot)
     }
 }
