@@ -80,10 +80,40 @@ enum Island {
     static let hairline = Color.white.opacity(0.08)
 
     // Accents.
-    static let focus = Color(red: 1.0, green: 0.54, blue: 0.12)        // #FF8A1E
+    static let focus = Color(red: 1.0, green: 0.54, blue: 0.12)        // #FF8A1E — the brand constant
     static let record = Color(red: 1.0, green: 0.23, blue: 0.19)       // #FF3B30
     static let camera = Color(red: 0.20, green: 0.84, blue: 0.29)      // privacy green
     static let charge = Color(red: 0.20, green: 0.84, blue: 0.29)
+}
+
+// MARK: - Accent resolution
+
+extension Color {
+    /// Parse "#RRGGBB" or "RRGGBB" into 0...1 RGB components. nil if malformed.
+    static func rgbComponents(hex: String) -> (r: Double, g: Double, b: Double)? {
+        var s = hex.trimmingCharacters(in: .whitespaces)
+        if s.hasPrefix("#") { s.removeFirst() }
+        guard s.count == 6, let v = UInt32(s, radix: 16) else { return nil }
+        return (Double((v >> 16) & 0xFF) / 255, Double((v >> 8) & 0xFF) / 255, Double(v & 0xFF) / 255)
+    }
+
+    /// nil if the hex is malformed.
+    static func hexOrNil(_ hex: String) -> Color? {
+        guard let c = rgbComponents(hex: hex) else { return nil }
+        return Color(red: c.r, green: c.g, blue: c.b)
+    }
+}
+
+extension Island {
+    /// The live accent from settings: system blue, Perch orange, or the user's custom hex.
+    /// New UI reads this; the ~50 existing `Island.focus` call sites stay on the brand constant.
+    @MainActor static var accent: Color {
+        switch AppSettings.shared.accentChoice {
+        case .system: return Color(nsColor: .controlAccentColor)
+        case .perch:  return focus
+        case .custom: return Color.hexOrNil(AppSettings.shared.accentCustomHex) ?? focus
+        }
+    }
 }
 
 // MARK: - Shared interaction polish
