@@ -94,8 +94,12 @@ struct CompactNowPlaying: View {
     /// Priority: brightness > volume > charge. A just-pressed brightness key wins
     /// over a lingering volume pill; both beat a plug event.
     private var transientPill: AnyView? {
-        if let level = brightness.event { return AnyView(BrightnessPill(level: level)) }
-        if let event = hud.event { return AnyView(HUDPill(event: event, device: hud.device)) }
+        if let level = brightness.event {
+            return AnyView(BrightnessPill(level: level, media: media))
+        }
+        if let event = hud.event {
+            return AnyView(HUDPill(event: event, device: hud.device, media: media))
+        }
         if let event = power.event { return AnyView(ChargePill(event: event)) }
         return nil
     }
@@ -108,38 +112,48 @@ struct CompactNowPlaying: View {
 /// Volume pill: a two-line capsule — glyph + output-device name on top (so the user
 /// knows WHICH device they're adjusting; boring.notch doesn't show this, Perch does),
 /// then a FULL-WIDTH level track below. Centered under the notch for 1.6s per change.
+///
+/// Music-aware: while `media.isPlaying`, the pill grows album art on the leading edge
+/// and a reactive `Waveform` on the trailing edge — so adjusting volume mid-song reads
+/// as part of the now-playing surface. With nothing playing it's just glyph + bar + %.
 struct HUDPill: View {
     let event: HUDEvent
     var device: HUDDevice?
+    @ObservedObject var media: MediaBridge
 
     /// Fixed width so the bar reads as a true full-width track regardless of the
-    /// device name's length.
-    private static let pillWidth: CGFloat = 158
+    /// device name's length. Narrows a touch when art + waveform flank it.
+    private static let barWidthPlain: CGFloat = 158
+    private static let barWidthPlaying: CGFloat = 120
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 5) {
-                Image(systemName: speakerSymbol)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Island.primary)
-                if let device {
-                    Image(systemName: device.icon)
-                        .font(.system(size: 9, weight: .semibold))
+        HUDPillShell(playing: media.isPlaying, artwork: media.artwork) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 5) {
+                    Image(systemName: speakerSymbol)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Island.primary)
+                    if let device {
+                        Image(systemName: device.icon)
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(Island.secondary)
+                    }
+                    Text(device?.name ?? "Volume")
+                        .font(Island.micro)
                         .foregroundStyle(Island.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    if AppSettings.shared.hudClosedPercent {
+                        Spacer(minLength: 4)
+                        Text("\(Int((event.muted ? 0 : event.level) * 100))%")
+                            .font(Island.micro)
+                            .foregroundStyle(Island.tertiary)
+                    }
                 }
-                Text(device?.name ?? "Volume")
-                    .font(Island.micro)
-                    .foregroundStyle(Island.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Spacer(minLength: 4)
-                Text("\(Int((event.muted ? 0 : event.level) * 100))%")
-                    .font(Island.micro)
-                    .foregroundStyle(Island.tertiary)
+                LevelTrack(fraction: event.muted ? 0 : CGFloat(event.level),
+                           width: media.isPlaying ? Self.barWidthPlaying : Self.barWidthPlain)
             }
-            LevelTrack(fraction: event.muted ? 0 : CGFloat(event.level), width: Self.pillWidth)
         }
-        .frame(width: Self.pillWidth, alignment: .leading)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(accessibilityText))
     }
@@ -159,29 +173,66 @@ struct HUDPill: View {
 }
 
 /// Brightness pill: structurally parallel to the volume pill (glyph + label on top,
-/// FULL-WIDTH level track below) so the two read as one family under the notch.
+/// FULL-WIDTH level track below) so the two read as one family under the notch. Same
+/// music-aware rule — art leading, waveform trailing — while something is playing.
 struct BrightnessPill: View {
     let level: Float
+    @ObservedObject var media: MediaBridge
 
     var body: some View {
         // Single line (no device row) — two-line is ONLY for the volume pill, which
         // needs the output-device name on top. Brightness just gets a wide track.
-        HStack(spacing: 8) {
-            Image(systemName: level < 0.34 ? "sun.min" : "sun.max")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Island.primary)
-            LevelTrack(fraction: CGFloat(level), width: 96)
-            Text("\(Int(level * 100))%")
-                .font(Island.micro)
-                .foregroundStyle(Island.tertiary)
+        HUDPillShell(playing: media.isPlaying, artwork: media.artwork) {
+            HStack(spacing: 8) {
+                Image(systemName: level < 0.34 ? "sun.min" : "sun.max")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Island.primary)
+                LevelTrack(fraction: CGFloat(level), width: 96)
+                if AppSettings.shared.hudClosedPercent {
+                    Text("\(Int(level * 100))%")
+                        .font(Island.micro)
+                        .foregroundStyle(Island.tertiary)
+                }
+            }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("Brightness \(Int(level * 100)) percent"))
     }
 }
 
+/// Wraps a HUD pill's core (glyph + bar + %) with the music-aware flanks: album-art
+/// thumb leading + a reactive `Waveform` trailing, shown ONLY while music plays. With
+/// nothing playing it renders the core alone — `[glyph] [bar] [%]`, unchanged. Honors
+/// `hudGlow` with a soft accent shadow behind the whole pill.
+private struct HUDPillShell<Core: View>: View {
+    let playing: Bool
+    let artwork: NSImage?
+    @ViewBuilder var core: Core
+
+    private static var artSize: CGFloat { 24 }
+    private static var artCorner: CGFloat { 6 }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if playing {
+                ArtworkThumb(image: artwork, size: Self.artSize, corner: Self.artCorner)
+                    .transition(.scale.combined(with: .opacity))
+            }
+            core
+            if playing {
+                Waveform()
+                    .transition(.opacity)
+            }
+        }
+        .shadow(color: AppSettings.shared.hudGlow ? Island.accent.opacity(0.35) : .clear,
+                radius: AppSettings.shared.hudGlow ? 6 : 0)
+        .animation(Motion.reduceMotion ? nil : .easeOut(duration: 0.2), value: playing)
+    }
+}
+
 /// Shared full-width level track for the volume/brightness pills: a faint capsule
-/// background with a primary-tinted fill at `width × fraction`.
+/// background with a fill at `width × fraction`. The fill tints to `Island.accent`
+/// when `hudTintAccent` is on, otherwise stays on the white primary hierarchy.
 private struct LevelTrack: View {
     let fraction: CGFloat
     let width: CGFloat
@@ -189,7 +240,7 @@ private struct LevelTrack: View {
     var body: some View {
         ZStack(alignment: .leading) {
             Capsule().fill(.white.opacity(0.14))
-            Capsule().fill(Island.primary)
+            Capsule().fill(AppSettings.shared.hudTintAccent ? Island.accent : Island.primary)
                 .frame(width: width * min(1, max(0, fraction)))
                 .animation(.easeOut(duration: 0.12), value: fraction)
         }
