@@ -26,11 +26,9 @@ struct IdleFace: View {
     /// above and below) so they have room to blink, glance, and bounce comfortably.
     let lipHeight: CGFloat
 
-    @State private var cursor: CGPoint = .zero
     @State private var hovering = false
     @State private var boop = false              // tap: eyes shut + bounce
     @State private var bounce: CGFloat = 1
-    @State private var monitors: [Any] = []
 
     // Eyes sit in the ~16-18pt chin below the notch. Round-ish so they read as eyes,
     // not slivers; spread wide so they frame the notch rather than huddle in the
@@ -48,9 +46,12 @@ struct IdleFace: View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: Motion.reduceMotion)) { tl in
             let t = tl.date.timeIntervalSinceReferenceDate
             let blink = Motion.reduceMotion ? 1.0 : Self.blinkScale(at: t)
+            // Read the pointer ON the tick (30fps) instead of a global mouse monitor —
+            // the monitor fired a full re-render per mouse-move (100s/sec), which made
+            // the idle face laggy and the transition out of it janky.
             let glance = Motion.reduceMotion
                 ? .zero
-                : Self.eyeOffset(cursor: cursor, center: notchCenter, max: maxGlance)
+                : Self.eyeOffset(cursor: NSEvent.mouseLocation, center: notchCenter, max: maxGlance)
 
             HStack(spacing: eyeGap) {
                 eye(blink: blink, glance: glance)
@@ -71,8 +72,6 @@ struct IdleFace: View {
             .frame(maxHeight: .infinity, alignment: .bottom)
             .padding(.bottom, bottomInset)
         }
-        .onAppear(perform: startTracking)
-        .onDisappear(perform: stopTracking)
         .accessibilityHidden(true)   // decorative; the notch's real affordances carry labels
     }
 
@@ -107,32 +106,6 @@ struct IdleFace: View {
         guard !Motion.reduceMotion else { return }
         bounce = 1.10
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.20) { bounce = 1 }
-    }
-
-    // MARK: - Cursor tracking
-
-    /// Passive monitors feed the live pointer location into `cursor`. The global
-    /// monitor catches movement anywhere on screen; the local one covers our own
-    /// window (global monitors don't fire for the app's own events). Neither consumes
-    /// the event. Both are removed on disappear.
-    private func startTracking() {
-        cursor = NSEvent.mouseLocation
-        guard !Motion.reduceMotion else { return }   // a static face needn't track
-        let mask: NSEvent.EventTypeMask = [.mouseMoved]
-        let global = NSEvent.addGlobalMonitorForEvents(matching: mask) { _ in
-            cursor = NSEvent.mouseLocation
-        }
-        if let global { monitors.append(global) }
-        let local = NSEvent.addLocalMonitorForEvents(matching: mask) { event in
-            cursor = NSEvent.mouseLocation
-            return event
-        }
-        if let local { monitors.append(local) }
-    }
-
-    private func stopTracking() {
-        for m in monitors { NSEvent.removeMonitor(m) }
-        monitors.removeAll()
     }
 
     // MARK: - Pure animation math (unit-tested)

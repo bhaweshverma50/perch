@@ -73,6 +73,27 @@ final class IslandWindowController {
                          screenWidth: geometry.screen.width)
     }
 
+    /// One panel size that covers EVERY resting phase (idle-face chin, compact + its
+    /// sneak/pill slot, minimal). Resting transitions reuse it, so idle↔compact↔sneak
+    /// never resize the window — only the SwiftUI hull springs inside it. Expanded still
+    /// pre-grows to maxPanelRect. The hit rect (hullRect) tracks the real hull, so the
+    /// transparent margin stays click-through.
+    private var restingPanelRect: CGRect {
+        let idle = metrics.hullSize(phase: .idle, tab: state.tab,
+                                    idleFace: state.settings.idleFaceEnabled)
+        let compact = metrics.hullSize(phase: .compact, tab: .media, mediaActive: true,
+                                       compactSlot: true, screenWidth: geometry.screen.width)
+        let hull = CGSize(width: max(idle.width, compact.width),
+                          height: max(idle.height, compact.height))
+        let g = NotchGeometry.panelGutter / 2
+        var r = geometry.panelRect(forHull: hull)
+        r.origin.x -= g
+        r.origin.y -= g
+        r.size.width += 2 * g
+        r.size.height += g
+        return r
+    }
+
     /// Wired by the app delegate: displays changed in a way that moves the notch —
     /// tear this controller down and build a fresh one on the new geometry.
     var onScreenChange: (() -> Void)?
@@ -110,6 +131,9 @@ final class IslandWindowController {
             self?.container.hullRect = frame
         }
 
+        // Pre-grow to the resting panel up front so the idle-face chin isn't clipped
+        // by the tiny collapsed rect, and the first resting transition doesn't resize.
+        resizePanel(for: state.phase)
         syncHullRect()
         panel.orderFrontRegardless()
 
@@ -321,9 +345,9 @@ final class IslandWindowController {
     /// Grow IMMEDIATELY (the SwiftUI spring needs room to draw into); shrink only
     /// after the close animation settles. At most two resizes per open/close cycle.
     private func resizePanel(for phase: IslandPhase) {
-        let target = phase == .expanded
-            ? geometry.maxPanelRect
-            : geometry.panelRect(forHull: currentHullSize)
+        // Resting phases share one pre-grown panel (no resize between them → smooth
+        // springs); only expanded grows further.
+        let target = phase == .expanded ? geometry.maxPanelRect : restingPanelRect
         guard target != panel.frame else { return }
         // The live SwiftUI frame re-reports right after any panel resize, so the hit
         // rect heals itself — no model-target snapping here.
