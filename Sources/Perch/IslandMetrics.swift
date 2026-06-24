@@ -33,6 +33,12 @@ struct IslandMetrics {
     /// Mac's ≥1512pt width), so the transparent margin never runs off-screen.
     static let maxHull = CGSize(width: 720, height: 236)
 
+    /// The idle face's visible "chin": a rounded black lip hanging BELOW the hardware
+    /// notch, full notch width so it reads as the notch's own lower edge (not a tab).
+    /// The notch itself is bezel-occluded — anything drawn inside it is invisible — so
+    /// the eyes live in this lip. `idleFaceLip` is its visible height below the notch.
+    static let idleFaceLip: CGFloat = 20
+
     // MARK: - "Home" dashboard (media tab, expanded)
     //
     // When the media tab is expanded it can compose adjacent modules into a
@@ -107,10 +113,16 @@ struct IslandMetrics {
                   mediaActive: Bool = true, todayCount: Int = 4,
                   clipsEmpty: Bool = false,
                   dashCalendar: Bool = false, dashMirror: Bool = false,
+                  idleFace: Bool = false, compactSlot: Bool = true,
                   screenWidth: CGFloat = .greatestFiniteMagnitude) -> CGSize {
         switch phase {
         case .idle:
-            return notch
+            // Real notch: idle hugs the bezel and is invisible — UNLESS the idle
+            // face is on, which needs a small visible chin below the notch to live
+            // in. Synthetic pills are already visible, so the face renders inside
+            // them and no chin is added.
+            guard idleFace, !isSynthetic else { return notch }
+            return CGSize(width: notch.width, height: notch.height + Self.idleFaceLip)
         case .minimal:
             // Grows DOWN only — the under-notch line (focus glow, privacy dots)
             // needs visible pixels; sideways growth is compact territory. Synthetic
@@ -118,13 +130,23 @@ struct IslandMetrics {
             guard !isSynthetic else { return notch }
             return CGSize(width: notch.width, height: notch.height + NotchGeometry.lip)
         case .compact:
-            // With media: wings flanking the notch + the under-notch line. Woken by
-            // a transient pill alone (volume, charge): just enough for the pill —
-            // an empty 360pt slab read as a glitch. The under-notch slot now hosts a
-            // two-line volume/brightness pill, so the hull floors taller (~58) than the
-            // old single-line layout to keep the full-width bar from clipping.
-            let height = max(notch.height + 26, 58)
-            let width = mediaActive ? max(360, notch.width + 120) : notch.width + 24
+            // With media: wings flanking the notch + (only when needed) the under-notch
+            // line. The slot is reserved ONLY for a transient pill or a sneak-peek title
+            // (`compactSlot`); steady music is art + EQ, so the hull stays short. Woken
+            // by a pill alone: wide enough for the single-line pill so it never clips.
+            // Steady music hugs the notch: art + EQ flank the cutout, just a hair of
+            // chin below it. The under-notch slot (sneak title / pill) is a MINIMAL
+            // extra height that drops away again — never a tall slab.
+            // Steady = top row only, hugging the notch. Slot active = top row + a
+            // minimal under-notch line (title / bar); floor 54 fits that content (30 +
+            // 22 + 1) without empty space, so the extension stays small.
+            // Steady wings recess a touch ABOVE the notch's bottom so the compact reads
+            // shorter than the cutout (floored to the art row so it never clips).
+            let height = compactSlot ? max(notch.height + 16, 54) : max(notch.height - 4, 32)
+            // Width gives the wings margin from the rounded corners so the art + EQ
+            // aren't clipped, while staying short of the old 360 slab. Also wide enough
+            // for the single-line pill (~225pt) when one wakes it.
+            let width = mediaActive ? max(notch.width + 96, 248) : max(notch.width + 24, 248)
             return CGSize(width: width, height: height)
         case .expanded:
             return expandedHull(for: tab, shelfCount: shelfCount, barItems: barItems,

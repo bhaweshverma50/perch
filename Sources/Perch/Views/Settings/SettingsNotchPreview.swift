@@ -196,25 +196,18 @@ struct SettingsNotchPreview: View {
         .padding(.horizontal, 16)
     }
 
-    // .general/.shortcuts/.advanced/.about — "Perch": idle face or a bare bar.
+    // .general/.shortcuts/.advanced/.about — "Perch": idle face (two eyes) or a bare
+    // bar. Mirrors the live notch face (eyes only, no mouth).
     @ViewBuilder
     private var idle: some View {
         if settings.idleFaceEnabled {
-            HStack(spacing: 9) {
-                Capsule().fill(.white).frame(width: 8, height: 10)
-                smile
-                Capsule().fill(.white).frame(width: 8, height: 10)
+            HStack(spacing: 26) {
+                Capsule().fill(.white).frame(width: 9, height: 11)
+                Capsule().fill(.white).frame(width: 9, height: 11)
             }
         } else {
             Color.clear
         }
-    }
-
-    /// A small upturned arc for the idle face, drawn with a thin rounded stroke.
-    private var smile: some View {
-        SmileArc()
-            .stroke(.white, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-            .frame(width: 18, height: 9)
     }
 
     // MARK: - Shared building blocks
@@ -329,5 +322,5 @@ private struct BottomRoundedRect: InsettableShape {
     }
 }
 
-// `SmileArc` (the idle face's smile) now lives in `IdleFace.swift` — shared so the
-// live notch face and this static reference never drift.
+// The idle face is eyes only (no mouth). `HappyEyeArc` (the hover smile-eye) lives in
+// `IdleFace.swift`; this static reference shows the resting open eyes.

@@ -68,6 +68,8 @@ final class IslandWindowController {
                          clipsEmpty: state.clipboard.items.isEmpty,
                          dashCalendar: state.dashWantsCalendar,
                          dashMirror: state.dashWantsMirror,
+                         idleFace: state.settings.idleFaceEnabled,
+                         compactSlot: state.compactNeedsSlot,
                          screenWidth: geometry.screen.width)
     }
 

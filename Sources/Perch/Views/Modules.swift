@@ -89,27 +89,34 @@ struct ShelfItem: View {
 struct MediaView: View {
     @ObservedObject var media: MediaBridge
     var artworkNS: Namespace.ID
+    /// Solo media gets the big 72pt art; the dashboard slice runs dense (smaller art
+    /// + tighter controls) so the title isn't squeezed into a truncated stub.
+    var artSize: CGFloat = 72
+    var dense: Bool = false
 
     var body: some View {
-        HStack(spacing: 14) {
-            ArtworkThumb(image: media.artwork, size: 72, corner: 8)
+        HStack(spacing: dense ? 10 : 14) {
+            ArtworkThumb(image: media.artwork, size: artSize, corner: 8)
                 .matchedGeometryEffect(id: "media.art", in: artworkNS)
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: dense ? 3 : 5) {
                 Text(media.trackTitle)
                     .font(Island.title())
                     .lineLimit(1)
                 Text(media.trackArtist)
                     .font(Island.caption)
-                    .foregroundStyle(Island.secondary)
+                    .foregroundStyle(Island.accent)
                     .lineLimit(1)
                 ScrubBar(media: media)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            HStack(spacing: 14) {
-                TransportButton(icon: "backward.fill", label: "Previous track") { media.previousTrack() }
-                TransportButton(icon: media.isPlaying ? "pause.fill" : "play.fill", size: 20,
+            HStack(spacing: dense ? 10 : 14) {
+                TransportButton(icon: "backward.fill", size: dense ? 12 : 14,
+                                label: "Previous track") { media.previousTrack() }
+                TransportButton(icon: media.isPlaying ? "pause.fill" : "play.fill",
+                                size: dense ? 16 : 20,
                                 label: media.isPlaying ? "Pause" : "Play") { media.playPause() }
-                TransportButton(icon: "forward.fill", label: "Next track") { media.nextTrack() }
+                TransportButton(icon: "forward.fill", size: dense ? 12 : 14,
+                                label: "Next track") { media.nextTrack() }
             }
         }
         .foregroundStyle(.white)
@@ -132,7 +139,9 @@ struct ScrubBar: View {
         HStack(spacing: 6) {
             Text(MediaBridge.timeString(shownSeconds))
                 .font(.system(size: 9, weight: .medium).monospacedDigit())
-                .foregroundStyle(Island.tertiary)
+                .foregroundStyle(Island.accent)
+                .lineLimit(1)
+                .fixedSize()
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
                     Capsule().fill(.white.opacity(0.14))
@@ -159,7 +168,9 @@ struct ScrubBar: View {
             .frame(height: 12)
             Text(MediaBridge.timeString(duration))
                 .font(.system(size: 9, weight: .medium).monospacedDigit())
-                .foregroundStyle(Island.tertiary)
+                .foregroundStyle(Island.accent)
+                .lineLimit(1)
+                .fixedSize()
         }
         .disabled(media.durationSeconds <= 0)
     }

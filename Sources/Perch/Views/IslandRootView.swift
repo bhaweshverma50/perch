@@ -22,6 +22,13 @@ struct IslandRootView: View {
 
     private var metrics: IslandMetrics { geometry.metrics }
 
+    /// Idle, with the face on, on a real notch — the one state where the visible hull
+    /// is the chin-with-eyes. In it, expansion is moved OFF the hull (the face is the
+    /// chin) and onto the notch strip alone, so poking the face never opens the island.
+    private var isIdleFace: Bool {
+        state.phase == .idle && state.settings.idleFaceEnabled && !geometry.isSynthetic
+    }
+
     private func hull(for phase: IslandPhase) -> CGSize {
         metrics.hullSize(phase: phase, tab: state.tab,
                          shelfCount: state.shelf.count,
@@ -31,6 +38,8 @@ struct IslandRootView: View {
                          clipsEmpty: state.clipboard.items.isEmpty,
                          dashCalendar: state.dashWantsCalendar,
                          dashMirror: state.dashWantsMirror,
+                         idleFace: state.settings.idleFaceEnabled,
+                         compactSlot: state.compactNeedsSlot,
                          screenWidth: geometry.screen.width)
     }
 
@@ -49,6 +58,10 @@ struct IslandRootView: View {
         let radius = IslandMetrics.bottomRadius(for: phase)
         let flare: CGFloat = phase == .expanded || phase == .compact ? 8 : 0
         let shape = IslandShape(bottomRadius: radius, topFlare: flare)
+        // Bare idle is invisible (no hairline). The idle-face chin needs its edge
+        // defined against the wallpaper, so the hairline returns the moment the
+        // face is on — same as every non-idle phase.
+        let showHairline = phase != .idle || state.settings.idleFaceEnabled
 
         return ZStack(alignment: .top) {
             // The springing hull. The hairline edge skips the top: the hull fuses
@@ -59,7 +72,7 @@ struct IslandRootView: View {
                 .overlay(
                     EdgeHairline(bottomRadius: radius, topFlare: flare)
                         .stroke(Island.hairline, lineWidth: 1)
-                        .opacity(phase == .idle ? 0 : 1)
+                        .opacity(showHairline ? 1 : 0)
                 )
                 .frame(width: size.width, height: size.height)
                 // Shadow tracks elevation continuously instead of popping in.
@@ -87,14 +100,35 @@ struct IslandRootView: View {
                     IslandShape(bottomRadius: radius, topFlare: flare)
                         .frame(width: size.width, height: size.height)
                 }
+
+            // Idle-face only: expansion lives on the NOTCH strip (the occluded top of
+            // the hull), NOT the chin. Reach up to the notch to open; the chin below
+            // is the face's own playground (handled inside IdleFace). This sits last
+            // so it owns hovers/taps over the top strip; the eye row is below it.
+            if isIdleFace {
+                // Sized to the notch strip ONLY (top of the hull) and top-pinned by
+                // the ZStack — so it never covers the chin/eyes below it.
+                Color.clear
+                    .frame(width: size.width, height: geometry.notchHeight)
+                    .contentShape(Rectangle())
+                    .onHover { state.hoverChanged(inside: $0) }
+                    .simultaneousGesture(TapGesture().onEnded { state.expand() })
+                    .simultaneousGesture(
+                        LongPressGesture(minimumDuration: 0.35).onEnded { _ in
+                            state.expand(showing: .bar)
+                        })
+            }
         }
         .contentShape(Rectangle())
-        .onHover { state.hoverChanged(inside: $0) }
+        // The whole-hull hover/expand path is for every state EXCEPT the idle face —
+        // there the notch strip (above) owns it so the face stays pokable.
+        .onHover { if !isIdleFace { state.hoverChanged(inside: $0) } }
         // Quick click on the collapsed notch expands right away (the hover dwell
-        // yields to pressed buttons, so clicks need their own path).
+        // yields to pressed buttons, so clicks need their own path). Masked to
+        // subviews while expanded (buttons win) AND in idle-face (strip/eyes win).
         .simultaneousGesture(
             TapGesture().onEnded { state.expand() },
-            including: state.phase == .expanded ? .subviews : .all
+            including: isIdleFace || state.phase == .expanded ? .subviews : .all
         )
         // Long-press the notch → Bar (the menu-bar mirror is a secondary surface,
         // not a rail tab). Masked off while expanded so module buttons stay snappy.
@@ -102,7 +136,7 @@ struct IslandRootView: View {
             LongPressGesture(minimumDuration: 0.35).onEnded { _ in
                 state.expand(showing: .bar)
             },
-            including: state.phase == .expanded ? .subviews : .all
+            including: isIdleFace || state.phase == .expanded ? .subviews : .all
         )
         // Dragging a file onto the COLLAPSED notch springs it open onto the shelf.
         .onDrop(of: [UTType.fileURL], delegate: NotchDropDelegate(state: state))
@@ -124,6 +158,7 @@ struct IslandRootView: View {
                               avActivity: state.avActivity,
                               notchWidth: geometry.notchWidth,
                               mediaPresent: state.mediaPresent,
+                              sneaking: state.sneaking,
                               artworkNS: islandNS)
                 .frame(width: hull(for: .compact).width,
                        height: hull(for: .compact).height, alignment: .top)
@@ -136,7 +171,7 @@ struct IslandRootView: View {
         } else if state.settings.idleFaceEnabled {
             // Truly idle and nothing else going on: the little blinking face. Built
             // only when the setting is on (gated here, not inside the view).
-            IdleFace(notchCenter: idleFaceCenter)
+            IdleFace(notchCenter: idleFaceCenter, lipHeight: IslandMetrics.idleFaceLip)
                 .frame(width: hull(for: .idle).width,
                        height: hull(for: .idle).height)
         } else if geometry.isSynthetic {

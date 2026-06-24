@@ -69,8 +69,10 @@ struct MediaDashboard: View {
         let hasColumn = dash.calendar || dash.mirror
         HStack(spacing: IslandMetrics.dashColumnGap) {
             // Media keeps its full body when solo; shares a fixed slice once a side
-            // column joins (widths mirror IslandMetrics.dash* so nothing clips).
-            MediaView(media: state.media, artworkNS: artworkNS)
+            // column joins (widths mirror IslandMetrics.dash* so nothing clips). The
+            // shared slice is tight, so it runs dense (smaller art + controls).
+            MediaView(media: state.media, artworkNS: artworkNS,
+                      artSize: hasColumn ? 60 : 72, dense: hasColumn)
                 .frame(maxWidth: hasColumn ? IslandMetrics.dashMediaWidth : .infinity)
 
             if dash.calendar {
@@ -80,13 +82,56 @@ struct MediaDashboard: View {
             }
             if dash.mirror {
                 Divider().overlay(Island.hairline)
-                // Reuse the live mirror module as-is: it fills the space it's given
-                // and owns its own camera lifecycle (green dot tracks this tile).
-                CamView()
+                // The camera is a PRIVACY surface — it must NOT auto-light on expand.
+                // Placeholder by default; tap to go live; collapse reverts it (green
+                // dot off). The live CamView owns the session once mounted.
+                MirrorColumn()
                     .frame(width: IslandMetrics.dashMirrorWidth)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+    }
+}
+
+/// The dashboard's mirror tile. The camera is a privacy surface, so it does NOT
+/// auto-light when the island opens: a tap-to-mirror placeholder shows by default,
+/// and only a tap mounts the live `CamView` (which starts the camera + green dot).
+/// Collapsing the island — or leaving the media tab — reverts to the placeholder so
+/// the next expand never silently re-lights the camera.
+private struct MirrorColumn: View {
+    @EnvironmentObject var state: IslandState
+    @State private var live = false
+
+    var body: some View {
+        Group {
+            if live {
+                CamView()
+            } else {
+                Button { live = true } label: { placeholder }
+                    .buttonStyle(.plain)
+            }
+        }
+        .onChange(of: state.phase) { _, phase in
+            if phase != .expanded { live = false }
+        }
+    }
+
+    private var placeholder: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Island.surface)
+            VStack(spacing: 7) {
+                Image(systemName: "web.camera")
+                    .font(.system(size: 24, weight: .regular))
+                    .foregroundStyle(Island.secondary)
+                Text("Mirror")
+                    .font(Island.caption)
+                    .foregroundStyle(Island.tertiary)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .help("Tap to mirror your camera")
     }
 }
 

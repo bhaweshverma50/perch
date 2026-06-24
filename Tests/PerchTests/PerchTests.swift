@@ -50,7 +50,8 @@ final class IslandMetricsTests: XCTestCase {
         XCTAssertEqual(minimal.width, 185, "minimal grows down (glow lip), never sideways")
         XCTAssertGreaterThan(minimal.height, 32)
         let compact = m.hullSize(phase: .compact, tab: .media)
-        XCTAssertEqual(compact.width, 360)
+        XCTAssertGreaterThan(compact.width, 185, "compact wings flank the notch")
+        XCTAssertLessThan(compact.width, 300, "compact hugs the notch, not a 360 slab")
     }
 
     func testMinimalOnSyntheticPillNeedsNoLip() {
@@ -163,9 +164,10 @@ final class IslandMetricsTests: XCTestCase {
         let m = IslandMetrics(notch: CGSize(width: 185, height: 32))
         let withMedia = m.hullSize(phase: .compact, tab: .media, mediaActive: true)
         let pillOnly = m.hullSize(phase: .compact, tab: .media, mediaActive: false)
-        XCTAssertEqual(withMedia.width, 360)
-        XCTAssertLessThan(pillOnly.width, 250, "a HUD-only wake must not be an empty 360pt slab")
-        XCTAssertGreaterThanOrEqual(pillOnly.height, 48, "compact content (47pt) must never clip")
+        XCTAssertLessThan(withMedia.width, 300, "compact hugs the notch + wings, not a 360 slab")
+        XCTAssertGreaterThan(withMedia.width, m.notch.width, "the wings flank the notch")
+        XCTAssertLessThan(pillOnly.width, 250, "a HUD-only wake must not be an empty slab")
+        XCTAssertGreaterThanOrEqual(pillOnly.height, 48, "the pill (single-line) must never clip")
     }
 
     func testExpandedHullsHugEmptyStates() {

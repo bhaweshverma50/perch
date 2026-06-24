@@ -17,64 +17,54 @@ struct CompactNowPlaying: View {
     @ObservedObject var avActivity: AVActivityMonitor
     let notchWidth: CGFloat
     var mediaPresent: Bool
+    /// True during the brief post-track-change window: the title flashes in the under-
+    /// notch slot, then it settles back to art + EQ only.
+    var sneaking: Bool
     var artworkNS: Namespace.ID
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                // Left wing — artwork hugging the shoulder, with a soft album-art glow
-                // behind it (empty when the compact hull was woken by a transient pill
-                // with no music). Right-aligned so it kisses the notch's left edge.
-                HStack {
-                    Spacer()
-                    if mediaPresent {
-                        CompactArtwork(image: media.artwork, playing: media.isPlaying)
-                            .matchedGeometryEffect(id: "media.art", in: artworkNS)
-                    }
+                // Left wing — artwork tight against the notch's left shoulder. No extras:
+                // the compact is just art + EQ flanking the cutout.
+                if mediaPresent {
+                    CompactArtwork(image: media.artwork, playing: media.isPlaying)
+                        .matchedGeometryEffect(id: "media.art", in: artworkNS)
+                        .padding(.trailing, 6)
                 }
-                .padding(.trailing, 10)
-
                 Color.clear.frame(width: notchWidth, height: 1)   // ← hardware notch
-
-                // Right wing — EQ hugging the shoulder (mirrors the art's inset for a
-                // balanced, symmetric frame around the cutout), with status dots
-                // (focus / privacy) tucked at the far edge.
-                HStack(spacing: 0) {
-                    if mediaPresent {
-                        EQBars(animating: media.isPlaying)
-                            .padding(.leading, 10)
-                    }
-                    Spacer(minLength: 6)
-                    HStack(spacing: 5) {
-                        if pomodoro.isActive {
-                            Circle().fill(Island.focus).frame(width: 6, height: 6)
-                                .shadow(color: Island.focus.opacity(0.6), radius: 2)
-                        }
-                        PrivacyDots(mic: avActivity.micActive, cam: avActivity.camActive)
-                    }
+                // Right wing — EQ tight against the notch's right shoulder.
+                if mediaPresent {
+                    EQBars(animating: media.isPlaying)
+                        .padding(.leading, 6)
                 }
             }
             .frame(height: 30)
-            .padding(.horizontal, 12)
+            // Outer margin so the wings clear the hull's rounded corners (≥ the compact
+            // bottom radius) — without it the art/EQ get chopped at the sides. The wings
+            // STAY visible under a pill now (volume/brightness ride the sneak layout:
+            // art + EQ flanking, bar in the slot below in place of the title).
+            .padding(.horizontal, 18)
 
-            // Under-notch line, single slot: transient pill > now-playing marquee.
-            // Tall enough for the two-line volume/brightness pill; the marquee centers
-            // within it.
-            ZStack {
-                if mediaPresent {
-                    MarqueeText(text: marqueeText)
-                        .padding(.horizontal, 26)
-                        .opacity(transientPill == nil ? 1 : 0)
-                        .id(marqueeText)   // recreate per track → scroll restarts cleanly
+            // Under-notch slot — rendered ONLY when something lives there: a transient
+            // pill, or a sneak-peek title after a track change. Steady music collapses
+            // to art + EQ (the hull shortens to match, via compactSlot).
+            if transientPill != nil || sneaking {
+                ZStack {
+                    if mediaPresent, sneaking, transientPill == nil {
+                        MarqueeText(text: marqueeText)
+                            .padding(.horizontal, 26)
+                            .id(marqueeText)   // recreate per track → scroll restarts cleanly
+                    }
+                    if let pill = transientPill {
+                        pill.transition(pillTransition)
+                    }
                 }
-                if let pill = transientPill {
-                    pill.transition(pillTransition)
-                }
+                .frame(height: 22)
+                .animation(Motion.pillOut, value: hud.event)
+                .animation(Motion.pillOut, value: brightness.event)
+                .animation(Motion.pillOut, value: power.event)
             }
-            .frame(height: 26)
-            .animation(Motion.pillOut, value: hud.event)
-            .animation(Motion.pillOut, value: brightness.event)
-            .animation(Motion.pillOut, value: power.event)
         }
         .padding(.top, 1)
     }
@@ -95,10 +85,10 @@ struct CompactNowPlaying: View {
     /// over a lingering volume pill; both beat a plug event.
     private var transientPill: AnyView? {
         if let level = brightness.event {
-            return AnyView(BrightnessPill(level: level, media: media))
+            return AnyView(BrightnessPill(level: level))
         }
         if let event = hud.event {
-            return AnyView(HUDPill(event: event, device: hud.device, media: media))
+            return AnyView(HUDPill(event: event, device: hud.device))
         }
         if let event = power.event { return AnyView(ChargePill(event: event)) }
         return nil
@@ -109,50 +99,32 @@ struct CompactNowPlaying: View {
     }
 }
 
-/// Volume pill: a two-line capsule — glyph + output-device name on top (so the user
-/// knows WHICH device they're adjusting; boring.notch doesn't show this, Perch does),
-/// then a FULL-WIDTH level track below. Centered under the notch for 1.6s per change.
-///
-/// Music-aware: while `media.isPlaying`, the pill grows album art on the leading edge
-/// and a reactive `Waveform` on the trailing edge — so adjusting volume mid-song reads
-/// as part of the now-playing surface. With nothing playing it's just glyph + bar + %.
+/// Volume pill: ONE clean line — speaker glyph + output-device-type icon + full-width
+/// level track + %. Structurally identical to the brightness pill so the two read as
+/// one family (the old two-line "device name on top" layout looked broken in the wide
+/// hull — long name shoved the % to the edge and left the bar stranded short-left).
+/// Centered under the notch for 1.6s per change.
 struct HUDPill: View {
     let event: HUDEvent
     var device: HUDDevice?
-    @ObservedObject var media: MediaBridge
-
-    /// Fixed width so the bar reads as a true full-width track regardless of the
-    /// device name's length. Narrows a touch when art + waveform flank it.
-    private static let barWidthPlain: CGFloat = 158
-    private static let barWidthPlaying: CGFloat = 120
 
     var body: some View {
-        HUDPillShell(playing: media.isPlaying, artwork: media.artwork) {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 5) {
-                    Image(systemName: speakerSymbol)
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Island.primary)
-                    if let device {
-                        Image(systemName: device.icon)
-                            .font(.system(size: 9, weight: .semibold))
-                            .foregroundStyle(Island.secondary)
-                    }
-                    Text(device?.name ?? "Volume")
-                        .font(Island.micro)
+        HUDPillShell {
+            HStack(spacing: 8) {
+                Image(systemName: speakerSymbol)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Island.primary)
+                if let device {
+                    // Output-device TYPE (headphones / laptop / display) — the icon
+                    // alone tells you where the sound's going, no long name needed.
+                    Image(systemName: device.icon)
+                        .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(Island.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    if AppSettings.shared.hudClosedPercent {
-                        Spacer(minLength: 4)
-                        Text("\(Int((event.muted ? 0 : event.level) * 100))%")
-                            .font(Island.micro)
-                            .foregroundStyle(Island.tertiary)
-                    }
                 }
-                LevelTrack(fraction: event.muted ? 0 : CGFloat(event.level),
-                           width: media.isPlaying ? Self.barWidthPlaying : Self.barWidthPlain)
+                LevelTrack(fraction: event.muted ? 0 : CGFloat(event.level))
             }
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 16)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(accessibilityText))
@@ -172,79 +144,57 @@ struct HUDPill: View {
     }
 }
 
-/// Brightness pill: structurally parallel to the volume pill (glyph + label on top,
-/// FULL-WIDTH level track below) so the two read as one family under the notch. Same
-/// music-aware rule — art leading, waveform trailing — while something is playing.
+/// Brightness pill: structurally identical to the volume pill — glyph + a full-width
+/// level track that fills the slot — so the two read as one family under the notch.
 struct BrightnessPill: View {
     let level: Float
-    @ObservedObject var media: MediaBridge
 
     var body: some View {
-        // Single line (no device row) — two-line is ONLY for the volume pill, which
-        // needs the output-device name on top. Brightness just gets a wide track.
-        HUDPillShell(playing: media.isPlaying, artwork: media.artwork) {
+        HUDPillShell {
             HStack(spacing: 8) {
                 Image(systemName: level < 0.34 ? "sun.min" : "sun.max")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(Island.primary)
-                LevelTrack(fraction: CGFloat(level), width: 96)
-                if AppSettings.shared.hudClosedPercent {
-                    Text("\(Int(level * 100))%")
-                        .font(Island.micro)
-                        .foregroundStyle(Island.tertiary)
-                }
+                LevelTrack(fraction: CGFloat(level))
             }
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 16)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("Brightness \(Int(level * 100)) percent"))
     }
 }
 
-/// Wraps a HUD pill's core (glyph + bar + %) with the music-aware flanks: album-art
-/// thumb leading + a reactive `Waveform` trailing, shown ONLY while music plays. With
-/// nothing playing it renders the core alone — `[glyph] [bar] [%]`, unchanged. Honors
-/// `hudGlow` with a soft accent shadow behind the whole pill.
+/// Renders a HUD pill's core (glyph + bar + %) with an optional accent glow. The
+/// now-playing album art + EQ already sit in the compact top row, so the pill itself
+/// adds NO second art or waveform — stacking those under the notch read as two
+/// overlapping music UIs. Honors `hudGlow` with a soft accent shadow.
 private struct HUDPillShell<Core: View>: View {
-    let playing: Bool
-    let artwork: NSImage?
     @ViewBuilder var core: Core
 
-    private static var artSize: CGFloat { 24 }
-    private static var artCorner: CGFloat { 6 }
-
     var body: some View {
-        HStack(spacing: 8) {
-            if playing {
-                ArtworkThumb(image: artwork, size: Self.artSize, corner: Self.artCorner)
-                    .transition(.scale.combined(with: .opacity))
-            }
-            core
-            if playing {
-                Waveform()
-                    .transition(.opacity)
-            }
-        }
-        .shadow(color: AppSettings.shared.hudGlow ? Island.accent.opacity(0.35) : .clear,
-                radius: AppSettings.shared.hudGlow ? 6 : 0)
-        .animation(Motion.reduceMotion ? nil : .easeOut(duration: 0.2), value: playing)
+        core
+            .shadow(color: AppSettings.shared.hudGlow ? Island.accent.opacity(0.35) : .clear,
+                    radius: AppSettings.shared.hudGlow ? 6 : 0)
     }
 }
 
-/// Shared full-width level track for the volume/brightness pills: a faint capsule
-/// background with a fill at `width × fraction`. The fill tints to `Island.accent`
-/// when `hudTintAccent` is on, otherwise stays on the white primary hierarchy.
+/// Shared level track for the volume/brightness pills: a faint capsule background with
+/// a fill at `fraction` of whatever width it's given — it FILLS the space (GeometryReader)
+/// so the bar spans the full slot. Tints to `Island.accent` when `hudTintAccent` is on.
 private struct LevelTrack: View {
     let fraction: CGFloat
-    let width: CGFloat
 
     var body: some View {
-        ZStack(alignment: .leading) {
-            Capsule().fill(.white.opacity(0.14))
-            Capsule().fill(AppSettings.shared.hudTintAccent ? Island.accent : Island.primary)
-                .frame(width: width * min(1, max(0, fraction)))
-                .animation(.easeOut(duration: 0.12), value: fraction)
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(.white.opacity(0.14))
+                Capsule().fill(AppSettings.shared.hudTintAccent ? Island.accent : Island.primary)
+                    .frame(width: geo.size.width * min(1, max(0, fraction)))
+                    .animation(.easeOut(duration: 0.12), value: fraction)
+            }
         }
-        .frame(width: width, height: 4)
+        .frame(height: 4)
     }
 }
 
@@ -313,8 +263,8 @@ struct CompactArtwork: View {
     let image: NSImage?
     let playing: Bool
 
-    private static let size: CGFloat = 26
-    private static let corner: CGFloat = 7
+    private static let size: CGFloat = 22
+    private static let corner: CGFloat = 6
 
     var body: some View {
         ZStack {
@@ -327,9 +277,11 @@ struct CompactArtwork: View {
                     .aspectRatio(contentMode: .fill)
                     .frame(width: Self.size, height: Self.size)
                     .clipShape(RoundedRectangle(cornerRadius: Self.corner, style: .continuous))
-                    .scaleEffect(1.35)
-                    .blur(radius: 11)
-                    .opacity(0.55)
+                    // Keep the bloom tight — a wide one bleeds below the bezel and makes
+                    // the compact read taller than it is.
+                    .scaleEffect(1.18)
+                    .blur(radius: 6)
+                    .opacity(0.4)
                     .transition(.opacity)
             }
 

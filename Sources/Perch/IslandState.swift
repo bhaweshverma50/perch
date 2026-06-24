@@ -45,6 +45,10 @@ final class IslandState: ObservableObject {
     @Published private(set) var phase: IslandPhase = .idle
     @Published var tab: IslandTab = .media
     @Published var shelf: [URL] = []
+    /// A brief "sneak peek" window after a track change: the compact flashes the title,
+    /// then settles back to just art + EQ. Drives both the compact content and its hull
+    /// height (the title needs the under-notch slot; steady compact doesn't).
+    @Published private(set) var sneaking = false
 
     var isExpanded: Bool { phase == .expanded }
 
@@ -108,6 +112,12 @@ final class IslandState: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] playing in self?.mediaPlayingChanged(playing) }
             .store(in: &bag)
+        // A track change flashes the title as a sneak peek, then it settles back to
+        // art + EQ. dropFirst so the initial title on launch doesn't fire one.
+        media.$trackTitle.removeDuplicates().dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.flashSneakPeek() }
+            .store(in: &bag)
         hud.$event.map { $0 != nil }.removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.restingChanged() }
@@ -149,6 +159,13 @@ final class IslandState: ObservableObject {
         settings.$enabledTabs.map { $0.contains(.today) }.removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in withAnimation(Motion.tabMorph) { self?.objectWillChange.send() } }
+            .store(in: &bag)
+        // Toggling the idle face flips the idle hull (chin appears/leaves) — re-fire
+        // the resting path so the panel resizes and the view rebuilds immediately,
+        // not just on the next unrelated phase change.
+        settings.$idleFaceEnabled.removeDuplicates().dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.restingChanged() }
             .store(in: &bag)
         // Module toggles can remove the active tab out from under us.
         settings.$enabledTabs
@@ -236,6 +253,33 @@ final class IslandState: ObservableObject {
     /// Live media presence for hull purposes: playing, or inside the stop linger.
     var mediaPresent: Bool {
         media.isPlaying || Date() < lingerUntil
+    }
+
+    /// Does the compact need its under-notch slot? Only when something lives there: a
+    /// transient HUD/charge pill, or a sneak-peek title. Steady music is art + EQ only,
+    /// so the compact hull stays short.
+    var compactNeedsSlot: Bool {
+        sneaking || hud.event != nil || brightness.event != nil || power.event != nil
+    }
+
+    private var sneakWork: DispatchWorkItem?
+
+    /// Flash the title for `mediaInactivityTimeout` seconds, then settle back to art +
+    /// EQ. No-op while expanded (the title is already on screen) or paused.
+    private func flashSneakPeek() {
+        guard settings.sneakPeekEnabled, media.isPlaying, phase != .expanded else { return }
+        sneakWork?.cancel()
+        setSneaking(true)
+        let work = DispatchWorkItem { [weak self] in self?.setSneaking(false) }
+        sneakWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Double(max(1, settings.mediaInactivityTimeout)),
+                                      execute: work)
+    }
+
+    private func setSneaking(_ on: Bool) {
+        guard sneaking != on else { return }
+        withAnimation(Motion.restingMorph) { sneaking = on }
+        onPhaseChange?(phase)   // grow/shrink the compact hull for the title slot
     }
 
     private var restingPhase: IslandPhase {
