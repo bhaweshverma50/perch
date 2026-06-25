@@ -19,6 +19,10 @@ struct ExpandedIsland: View {
                     .transition(.asymmetric(
                         insertion: .opacity.combined(with: .offset(y: 6)).animation(Motion.tabIn),
                         removal: .opacity.animation(Motion.tabOut)))
+                // Volume/brightness feedback while open: the compact HUD pill never
+                // renders in the expanded phase, so a transient chip floats just under
+                // the notch (where HUD feedback naturally appears) on any key change.
+                ExpandedHUDChip(hud: state.hud, brightness: state.brightness)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .padding(.horizontal, IslandMetrics.outerPadH)
@@ -76,7 +80,7 @@ struct MediaDashboard: View {
             // Media keeps its full body when solo; shares a fixed slice once a side
             // column joins (widths mirror IslandMetrics.dash* so nothing clips). The
             // shared slice is tight, so it runs dense (smaller art + controls).
-            MediaView(media: state.media, artworkNS: artworkNS, dense: hasColumn)
+            MediaView(media: state.media, lyrics: state.lyrics, artworkNS: artworkNS, dense: hasColumn)
                 .frame(maxWidth: hasColumn ? IslandMetrics.dashMediaWidth : .infinity)
 
             if dash.calendar {
@@ -224,6 +228,40 @@ struct BatteryRailItem: View {
     }
 }
 
+/// Transient volume/brightness feedback for the EXPANDED island. The compact HUD pill
+/// only renders in the compact phase, so while the island is open this floats the same
+/// glyph + level bar in an elevated chip just under the notch, auto-clearing when the
+/// monitors drop their event (~1.6s after the last keypress). Reuses HUDPill /
+/// BrightnessPill so it reads as the same family as the compact HUD.
+struct ExpandedHUDChip: View {
+    @ObservedObject var hud: HUDMonitor
+    @ObservedObject var brightness: BrightnessController
+
+    var body: some View {
+        Group {
+            if let level = brightness.event {
+                chip { BrightnessPill(level: level) }
+            } else if let event = hud.event {
+                chip { HUDPill(event: event, device: hud.device) }
+            }
+        }
+        .animation(Motion.pillOut, value: hud.event)
+        .animation(Motion.pillOut, value: brightness.event)
+    }
+
+    private func chip<C: View>(@ViewBuilder _ content: () -> C) -> some View {
+        content()
+            .frame(width: 210)
+            .padding(.vertical, 8)
+            .background(.black.opacity(0.6), in: Capsule())
+            .background(.ultraThinMaterial, in: Capsule())
+            .overlay(Capsule().strokeBorder(.white.opacity(0.12), lineWidth: 1))
+            .shadow(color: .black.opacity(0.45), radius: 10, y: 4)
+            .padding(.top, 2)
+            .transition(.move(edge: .top).combined(with: .opacity))
+    }
+}
+
 struct RailIcon: View {
     let tab: IslandTab
     let isActive: Bool
@@ -233,7 +271,7 @@ struct RailIcon: View {
         Button(action: action) {
             VStack(spacing: 2) {
                 Image(systemName: tab.icon)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(size: 14, weight: .medium))
                 Circle()
                     .fill(.white)
                     .frame(width: 3, height: 3)
