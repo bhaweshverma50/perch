@@ -111,7 +111,7 @@ struct IslandRootView: View {
                 Color.clear
                     .frame(width: size.width, height: geometry.notchHeight)
                     .contentShape(Rectangle())
-                    .onHover { state.hoverChanged(inside: $0) }
+                    .onHover { hoverChanged(inside: $0) }
                     .simultaneousGesture(TapGesture().onEnded { state.expand() })
                     .simultaneousGesture(
                         LongPressGesture(minimumDuration: 0.35).onEnded { _ in
@@ -122,7 +122,7 @@ struct IslandRootView: View {
         .contentShape(Rectangle())
         // The whole-hull hover/expand path is for every state EXCEPT the idle face —
         // there the notch strip (above) owns it so the face stays pokable.
-        .onHover { if !isIdleFace { state.hoverChanged(inside: $0) } }
+        .onHover { if !isIdleFace { hoverChanged(inside: $0) } }
         // Quick click on the collapsed notch expands right away (the hover dwell
         // yields to pressed buttons, so clicks need their own path). Masked to
         // subviews while expanded (buttons win) AND in idle-face (strip/eyes win).
@@ -191,7 +191,22 @@ struct IslandRootView: View {
                 y: geometry.screen.maxY - geometry.notchHeight / 2)
     }
 
+    /// Hover routing that honors `openOnHover`. When off, hovering the notch must
+    /// not expand the island (it opens by click/swipe/hotkey instead) — but an
+    /// already-open island must still collapse when the pointer leaves, and moving
+    /// ONTO it must still cancel a pending collapse. So entry only cancels the
+    /// collapse grace; exit follows the normal collapse-on-leave path.
+    private func hoverChanged(inside: Bool) {
+        if !state.settings.openOnHover {
+            if inside { state.cancelCollapse() } else { state.hoverChanged(inside: false) }
+            return
+        }
+        state.hoverChanged(inside: inside)
+    }
+
     private func shadowOpacity(for phase: IslandPhase) -> Double {
+        // Drop shadow disabled in Settings → no elevation glow in any phase.
+        guard state.settings.windowShadow else { return 0 }
         switch phase {
         case .idle: return 0
         case .minimal: return 0.12

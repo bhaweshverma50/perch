@@ -39,12 +39,16 @@ final class HullHitTestView: NSView {
     /// snapping to the destination while pixels are still transparent.
     var hullRect: CGRect = .zero
 
+    /// Extra slack added around the hull when matching pointer hits — `extendHoverArea`
+    /// grows it so the notch is easier to trigger. The collapse guard widens to match.
+    var extraHitInset: CGFloat = 0
+
     override var isFlipped: Bool { true }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         // `point` arrives in the superview's coordinate space.
         let p = convert(point, from: superview)
-        guard hullRect.insetBy(dx: -2, dy: -2).contains(p) else { return nil }
+        guard hullRect.insetBy(dx: -2 - extraHitInset, dy: -2 - extraHitInset).contains(p) else { return nil }
         return super.hitTest(point)
     }
 }
@@ -115,11 +119,22 @@ final class IslandWindowController {
         container.addSubview(hosting)
         panel.contentView = container
 
+        // Excluded from screen capture/recording when the user opts in; otherwise the
+        // default read-only sharing. Applied at setup — the controller is rebuilt on
+        // screen changes, but a live toggle won't re-run this until the next rebuild.
+        panel.sharingType = state.settings.hideFromScreenRecording ? .none : .readOnly
+
+        // `extendHoverArea`: a modest expansion of the pointer detection region so the
+        // notch is easier to trigger. Drives both the panel's hit test and the collapse
+        // guard below so hover-enter and the "still inside" check stay consistent.
+        let hoverSlack: CGFloat = state.settings.extendHoverArea ? 12 : 0
+        container.extraHitInset = hoverSlack
+
         // Ground truth for the collapse guard: global pointer vs the island HULL —
         // not the panel frame, which is pre-grown far beyond the visible island.
         state.isPointerInside = { [weak self] in
             guard let self else { return false }
-            return self.hullGlobalRect().insetBy(dx: -2, dy: -2).contains(NSEvent.mouseLocation)
+            return self.hullGlobalRect().insetBy(dx: -2 - hoverSlack, dy: -2 - hoverSlack).contains(NSEvent.mouseLocation)
         }
 
         state.onPhaseChange = { [weak self] phase in self?.resizePanel(for: phase) }

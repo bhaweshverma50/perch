@@ -275,22 +275,45 @@ struct MediaTransport: View {
     @Binding var liked: Bool
     var dense: Bool
 
+    /// Buttons render in AppSettings' order, skipping any unknown keys; an empty/
+    /// all-unknown order falls back to the canonical shuffle·prev·play·next·like layout.
+    private static let defaultOrder = ["shuffle", "previous", "playPause", "next", "favorite"]
+
     var body: some View {
+        let order = resolvedOrder
         HStack(spacing: 0) {
+            ForEach(Array(order.enumerated()), id: \.offset) { index, key in
+                if index > 0 { Spacer(minLength: 6) }
+                button(for: key)
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var resolvedOrder: [String] {
+        let keys = AppSettings.shared.mediaControlsOrder.filter(Self.defaultOrder.contains)
+        return keys.isEmpty ? Self.defaultOrder : keys
+    }
+
+    @ViewBuilder
+    private func button(for key: String) -> some View {
+        switch key {
+        case "shuffle":
             icon("shuffle", size: dense ? 11 : 13) { media.toggleShuffle() }
-            Spacer(minLength: 6)
+        case "previous":
             icon("backward.fill", size: dense ? 13 : 16) { media.previousTrack() }
-            Spacer(minLength: 6)
+        case "playPause":
             icon(media.isPlaying ? "pause.fill" : "play.fill", size: dense ? 17 : 22) { media.playPause() }
-            Spacer(minLength: 6)
+        case "next":
             icon("forward.fill", size: dense ? 13 : 16) { media.nextTrack() }
-            Spacer(minLength: 6)
+        case "favorite":
             icon(liked ? "heart.fill" : "heart", size: dense ? 11 : 13,
                  tint: liked ? Island.accent : .white.opacity(0.8)) {
                 liked.toggle(); media.toggleLike()
             }
+        default:
+            EmptyView()
         }
-        .frame(maxWidth: .infinity)
     }
 
     private func icon(_ name: String, size: CGFloat,
@@ -316,7 +339,9 @@ struct AmbientArt: View {
 
     var body: some View {
         ZStack {
-            if let image = media.artwork {
+            // blurBehindArt off → no background at all. playerTinting off → the blurred
+            // art stays but desaturates to a neutral glow (no album colour wash).
+            if AppSettings.shared.blurBehindArt, let image = media.artwork {
                 glow(image)
                     // New track → new identity → the old glow crossfades into the new.
                     .id(media.trackTitle)
@@ -331,8 +356,9 @@ struct AmbientArt: View {
             .resizable()
             .aspectRatio(contentMode: .fill)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            // Saturate + lift so even a dark cover shows some color in the glow.
-            .saturation(1.5)
+            // Saturate + lift so even a dark cover shows some color in the glow; when
+            // tinting is off, drop saturation to 0 for a neutral (untinted) glow.
+            .saturation(AppSettings.shared.playerTinting ? 1.5 : 0)
             .brightness(0.06)
             .blur(radius: 55)
             .opacity(0.5)
@@ -404,6 +430,9 @@ struct ScrubBar: View {
         let duration = max(1, media.durationSeconds)
         let fraction = dragFraction ?? CGFloat(media.positionSeconds / duration)
         let shownSeconds = dragFraction.map { Double($0) * duration } ?? media.positionSeconds
+        // Played-portion tint: .white keeps the classic look; .accent (and .albumArt,
+        // since no art-derived colour is readily available here) follow the live accent.
+        let fillColour: Color = AppSettings.shared.sliderColour == .white ? .white : Island.accent
 
         HStack(spacing: 6) {
             Text(MediaBridge.timeString(shownSeconds))
@@ -415,7 +444,7 @@ struct ScrubBar: View {
                 ZStack(alignment: .leading) {
                     Capsule().fill(.white.opacity(0.14))
                     Capsule()
-                        .fill(.white.opacity(dragFraction != nil ? 1 : 0.85))
+                        .fill(fillColour.opacity(dragFraction != nil ? 1 : 0.85))
                         .frame(width: max(3, geo.size.width * min(1, max(0, fraction))))
                         .animation(dragFraction != nil ? nil : .linear(duration: 1), value: fraction)
                 }

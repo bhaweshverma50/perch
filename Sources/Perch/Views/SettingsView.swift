@@ -192,8 +192,8 @@ private struct GeneralPanel: View {
         SettingsGroup("System") {
             ToggleRow("Show menu bar icon", isOn: $settings.showMenuBarIcon)
             ToggleRow("Launch at login", isOn: $settings.launchAtLogin)
-            ToggleRow("Show on all displays", isOn: $settings.showOnAllDisplays)
-            SettingsRow("Preferred display") {
+            ToggleRow("Show on all displays", soon: true, isOn: $settings.showOnAllDisplays)
+            SettingsRow("Preferred display", soon: true) {
                 Menu {
                     Button {
                         settings.preferredDisplay = ""
@@ -224,12 +224,15 @@ private struct GeneralPanel: View {
                 .fixedSize()
                 .tint(Island.accent)
             }
-            ToggleRow("Automatically switch displays", isOn: $settings.autoSwitchDisplays)
+            .opacity(0.45)
+            .disabled(true)
+            .allowsHitTesting(false)
+            ToggleRow("Automatically switch displays", soon: true, isOn: $settings.autoSwitchDisplays)
         }
 
         SettingsGroup("Notch sizing") {
-            PickerRow("Notch height on notch displays", selection: $settings.notchHeightNotch)
-            PickerRow("Notch height on non-notch displays", selection: $settings.notchHeightNonNotch)
+            PickerRow("Notch height on notch displays", soon: true, selection: $settings.notchHeightNotch)
+            PickerRow("Notch height on non-notch displays", soon: true, selection: $settings.notchHeightNonNotch)
         }
 
         SettingsGroup("Notch behavior") {
@@ -241,10 +244,10 @@ private struct GeneralPanel: View {
 
         VStack(alignment: .leading, spacing: 8) {
             SettingsGroup("Gesture control", tag: "Beta") {
-                ToggleRow("Enable gestures", isOn: $settings.gesturesEnabled)
-                ToggleRow("Change media with horizontal swipe", isOn: $settings.gestureHorizontalMedia)
-                ToggleRow("Two-finger swipe to close", isOn: $settings.gestureCloseEnabled)
-                PickerRow("Gesture sensitivity", selection: $settings.gestureSensitivity)
+                ToggleRow("Enable gestures", soon: true, isOn: $settings.gesturesEnabled)
+                ToggleRow("Change media with horizontal swipe", soon: true, isOn: $settings.gestureHorizontalMedia)
+                ToggleRow("Two-finger swipe to close", soon: true, isOn: $settings.gestureCloseEnabled)
+                PickerRow("Gesture sensitivity", soon: true, selection: $settings.gestureSensitivity)
             }
             NoteText("Swipe up on the notch to close; swipe down to open when hover-to-open is off.")
         }
@@ -258,7 +261,7 @@ private struct AppearancePanel: View {
 
     var body: some View {
         SettingsGroup("General") {
-            ToggleRow("Always show tabs", isOn: $settings.alwaysShowTabs)
+            ToggleRow("Always show tabs", soon: true, isOn: $settings.alwaysShowTabs)
             ToggleRow("Show settings icon in notch", isOn: $settings.showSettingsIconInNotch)
         }
 
@@ -293,7 +296,7 @@ private struct MediaPanel: View {
         SettingsGroup("Live activity") {
             ToggleRow("Show music live activity", isOn: $settings.showMusicLiveActivity)
             ToggleRow("Sneak peek on playback change", isOn: $settings.sneakPeekEnabled)
-            PickerRow("Sneak peek style", selection: $settings.sneakPeekStyle)
+            PickerRow("Sneak peek style", soon: true, selection: $settings.sneakPeekStyle)
             SettingsRow("Media inactivity timeout") {
                 Menu {
                     ForEach([1, 2, 3, 5, 10], id: \.self) { n in
@@ -315,7 +318,7 @@ private struct MediaPanel: View {
                 .fixedSize()
                 .tint(Island.accent)
             }
-            PickerRow("Full screen behavior", selection: $settings.fullScreenBehavior)
+            PickerRow("Full screen behavior", soon: true, selection: $settings.fullScreenBehavior)
         }
 
         SettingsGroup("Media controls") {
@@ -338,10 +341,10 @@ private struct CalendarPanel: View {
     var body: some View {
         SettingsGroup("Events") {
             ToggleRow("Show calendar", isOn: $settings.showCalendar)
-            ToggleRow("Hide completed reminders", isOn: $settings.hideCompletedReminders)
-            ToggleRow("Hide all-day events", isOn: $settings.hideAllDayEvents)
-            ToggleRow("Auto-scroll to next event", isOn: $settings.autoScrollToNextEvent)
-            ToggleRow("Always show full event titles", isOn: $settings.alwaysShowFullEventTitles)
+            ToggleRow("Hide completed reminders", soon: true, isOn: $settings.hideCompletedReminders)
+            ToggleRow("Hide all-day events", soon: true, isOn: $settings.hideAllDayEvents)
+            ToggleRow("Auto-scroll to next event", soon: true, isOn: $settings.autoScrollToNextEvent)
+            ToggleRow("Always show full event titles", soon: true, isOn: $settings.alwaysShowFullEventTitles)
         }
 
         SettingsGroup("Calendars") {
@@ -353,7 +356,8 @@ private struct CalendarPanel: View {
                     CalendarCheckRow(
                         title: cal.title,
                         color: cal.cgColor.flatMap { Color(cgColor: $0) } ?? Island.accent,
-                        isOn: settings.enabledCalendars.contains(cal.calendarIdentifier)
+                        isOn: settings.enabledCalendars.contains(cal.calendarIdentifier),
+                        soon: true
                     ) {
                         if settings.enabledCalendars.contains(cal.calendarIdentifier) {
                             settings.enabledCalendars.remove(cal.calendarIdentifier)
@@ -374,7 +378,7 @@ private struct CalendarPanel: View {
         }
 
         SettingsGroup("Reminders") {
-            ToggleRow("Reminders", isOn: $settings.remindersEnabled)
+            ToggleRow("Reminders", soon: true, isOn: $settings.remindersEnabled)
         }
     }
 }
@@ -385,11 +389,12 @@ private struct CalendarCheckRow: View {
     let title: String
     let color: Color
     let isOn: Bool
+    var soon: Bool = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            SettingsRow(title) { EmptyView() }
+            SettingsRow(title, soon: soon) { EmptyView() }
                 .overlay(alignment: .leading) {
                     RoundedRectangle(cornerRadius: 5, style: .continuous)
                         .fill(isOn ? color : Color.clear)
@@ -409,6 +414,9 @@ private struct CalendarCheckRow: View {
                 }
         }
         .buttonStyle(.plain)
+        .opacity(soon ? 0.45 : 1)
+        .disabled(soon)
+        .allowsHitTesting(!soon)
     }
 }
 
@@ -438,8 +446,8 @@ private struct HUDsPanel: View {
         }
 
         SettingsGroup("General") {
-            PickerRow("Option-key behavior", selection: $settings.hudOptionKeyBehavior)
-            PickerRow("Progress bar style", selection: $settings.hudProgressStyle)
+            PickerRow("Option-key behavior", soon: true, selection: $settings.hudOptionKeyBehavior)
+            PickerRow("Progress bar style", soon: true, selection: $settings.hudProgressStyle)
             ToggleRow("Enable glowing effect", isOn: $settings.hudGlow)
             ToggleRow("Tint progress bar with accent", isOn: $settings.hudTintAccent)
         }
@@ -450,7 +458,7 @@ private struct HUDsPanel: View {
         }
 
         SettingsGroup("Closed notch") {
-            PickerRow("HUD style", selection: $settings.hudClosedStyle)
+            PickerRow("HUD style", soon: true, selection: $settings.hudClosedStyle)
             ToggleRow("Show percentage", isOn: $settings.hudClosedPercent)
         }
     }
@@ -482,15 +490,15 @@ private struct ShelfPanel: View {
     var body: some View {
         SettingsGroup("General") {
             ToggleRow("Enable shelf", isOn: $settings.shelfEnabled)
-            ToggleRow("Open shelf when items are present", isOn: $settings.shelfOpenByDefault)
-            ToggleRow("Expanded drag-detection area", isOn: $settings.shelfExpandedDragArea)
-            ToggleRow("Copy items on drag", isOn: $settings.shelfCopyOnDrag)
-            ToggleRow("Remove from shelf after dragging", isOn: $settings.shelfRemoveAfterDrag)
+            ToggleRow("Open shelf when items are present", soon: true, isOn: $settings.shelfOpenByDefault)
+            ToggleRow("Expanded drag-detection area", soon: true, isOn: $settings.shelfExpandedDragArea)
+            ToggleRow("Copy items on drag", soon: true, isOn: $settings.shelfCopyOnDrag)
+            ToggleRow("Remove from shelf after dragging", soon: true, isOn: $settings.shelfRemoveAfterDrag)
         }
 
         VStack(alignment: .leading, spacing: 8) {
             SettingsGroup("Quick share") {
-                PickerRow("Quick share service", selection: $settings.quickShareService)
+                PickerRow("Quick share service", soon: true, selection: $settings.quickShareService)
             }
             NoteText("Files dropped on the shelf share via this service.")
         }
@@ -536,7 +544,7 @@ private struct AdvancedPanel: View {
 
         SettingsGroup("Window appearance") {
             ToggleRow("Enable window shadow", isOn: $settings.windowShadow)
-            ToggleRow("Corner radius scaling", isOn: $settings.cornerRadiusScaling)
+            ToggleRow("Corner radius scaling", soon: true, isOn: $settings.cornerRadiusScaling)
         }
 
         SettingsGroup("App icon", tag: "Soon") {
@@ -546,8 +554,8 @@ private struct AdvancedPanel: View {
 
         SettingsGroup("Window behavior") {
             ToggleRow("Extend hover area", isOn: $settings.extendHoverArea)
-            ToggleRow("Hide title bar", isOn: $settings.hideTitleBar)
-            ToggleRow("Show notch on lock screen", isOn: $settings.showNotchOnLockScreen)
+            ToggleRow("Hide title bar", soon: true, isOn: $settings.hideTitleBar)
+            ToggleRow("Show notch on lock screen", soon: true, isOn: $settings.showNotchOnLockScreen)
             ToggleRow("Hide from screen recording", isOn: $settings.hideFromScreenRecording)
         }
     }
@@ -569,8 +577,8 @@ private struct AboutPanel: View {
         }
 
         SettingsGroup("Software updates") {
-            ToggleRow("Automatically check for updates", isOn: $settings.autoCheckUpdates)
-            ToggleRow("Automatically download updates", isOn: $settings.autoDownloadUpdates)
+            ToggleRow("Automatically check for updates", soon: true, isOn: $settings.autoCheckUpdates)
+            ToggleRow("Automatically download updates", soon: true, isOn: $settings.autoDownloadUpdates)
         }
 
         SettingsGroup {

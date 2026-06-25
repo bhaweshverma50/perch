@@ -65,8 +65,11 @@ final class IslandState: ObservableObject {
     let lyrics = LyricsService()
 
     /// Rail membership honors the user's module toggles. The mirror lives in the media
-    /// dashboard now, so the `.cam` tab is dropped from the top bar.
-    var railTabs: [IslandTab] { settings.railTabs.filter { $0 != .cam } }
+    /// dashboard now, so the `.cam` tab is dropped from the top bar; the shelf drops
+    /// out too when disabled.
+    var railTabs: [IslandTab] {
+        settings.railTabs.filter { $0 != .cam && ($0 != .shelf || settings.shelfEnabled) }
+    }
 
     /// Media-tab "Home" dashboard gates (resolved once so the hull math and the
     /// view compose against the same answer):
@@ -74,7 +77,7 @@ final class IslandState: ObservableObject {
     /// • mirror column — the mirror is enabled.
     /// Whether they actually FIT is decided downstream against the screen width.
     var dashWantsCalendar: Bool {
-        settings.enabledTabs.contains(.today) && !today.events.isEmpty
+        settings.showCalendar && settings.enabledTabs.contains(.today) && !today.events.isEmpty
     }
     var dashWantsMirror: Bool { settings.mirrorEnabled }
 
@@ -230,6 +233,16 @@ final class IslandState: ObservableObject {
                 self.refreshSuppressionTap()
             }
             .store(in: &bag)
+
+        // Restore the last-used tab when the user opts in; otherwise the @Published
+        // default (.media) stands. Only honor a still-valid rail tab so a saved tab
+        // from a now-disabled module doesn't strand us off-rail.
+        if settings.rememberLastTab,
+           let raw = UserDefaults.standard.string(forKey: "lastTab"),
+           let saved = IslandTab(rawValue: raw),
+           railTabs.contains(saved) {
+            tab = saved
+        }
     }
 
     /// Run the media-key tap iff EITHER suppression source is on. Idempotent:
@@ -254,15 +267,18 @@ final class IslandState: ObservableObject {
     }
 
     /// Live media presence for hull purposes: playing, or inside the stop linger.
+    /// The music live-activity master switch gates this entirely — with it off,
+    /// playing media never drives the resting/compact phase or sneak peek.
     var mediaPresent: Bool {
-        media.isPlaying || Date() < lingerUntil
+        settings.showMusicLiveActivity && (media.isPlaying || Date() < lingerUntil)
     }
 
     /// Does the compact need its under-notch slot? Only when something lives there: a
     /// transient HUD/charge pill, or a sneak-peek title. Steady music is art + EQ only,
     /// so the compact hull stays short.
     var compactNeedsSlot: Bool {
-        sneaking || hud.event != nil || brightness.event != nil || power.event != nil
+        sneaking || hud.event != nil || brightness.event != nil
+            || (settings.powerStatusNotifications && power.event != nil)
     }
 
     private var sneakWork: DispatchWorkItem?
@@ -270,7 +286,8 @@ final class IslandState: ObservableObject {
     /// Flash the title for `mediaInactivityTimeout` seconds, then settle back to art +
     /// EQ. No-op while expanded (the title is already on screen) or paused.
     private func flashSneakPeek() {
-        guard settings.sneakPeekEnabled, media.isPlaying, phase != .expanded else { return }
+        guard settings.showMusicLiveActivity, settings.sneakPeekEnabled,
+              media.isPlaying, phase != .expanded else { return }
         sneakWork?.cancel()
         setSneaking(true)
         let work = DispatchWorkItem { [weak self] in self?.setSneaking(false) }
@@ -292,7 +309,7 @@ final class IslandState: ObservableObject {
 
     private var restingPhase: IslandPhase {
         Self.resting(hudActive: hud.event != nil || brightness.event != nil,
-                     chargeActive: power.event != nil,
+                     chargeActive: settings.powerStatusNotifications && power.event != nil,
                      mediaPlaying: mediaPresent,
                      focusActive: pomodoro.isActive)
     }
@@ -409,6 +426,10 @@ final class IslandState: ObservableObject {
     func selectTab(_ newTab: IslandTab) {
         guard tab != newTab else { return }
         withAnimation(Motion.tabMorph) { tab = newTab }
+        // Persist for next launch when the user opts in (restored in init).
+        if settings.rememberLastTab {
+            UserDefaults.standard.set(newTab.rawValue, forKey: "lastTab")
+        }
     }
 
     /// Swipe navigation: step through the rail (wrapping). A non-rail surface

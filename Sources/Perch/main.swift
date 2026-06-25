@@ -27,6 +27,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .sink { [weak self] on in self?.syncClipboardPolling(on) }
             .store(in: &bag)
         makeStatusItem()
+        // Show/hide the menu-bar item per the setting. Hiding it only removes the
+        // status item — the app keeps running and the notch stays put.
+        AppSettings.shared.$showMenuBarIcon
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] show in self?.statusItem?.isVisible = show }
+            .store(in: &bag)
         hotKey = HotKey { [weak self] in
             Task { @MainActor in self?.state.toggleIsland() }
         }
@@ -93,6 +99,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let quit = NSMenuItem(title: "Quit Perch", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         menu.addItem(quit)
         item.menu = menu
+        item.isVisible = AppSettings.shared.showMenuBarIcon
         statusItem = item
     }
 

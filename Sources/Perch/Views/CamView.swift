@@ -23,6 +23,9 @@ struct CamView: View {
     /// calls `start()` — construction allocates nothing on the capture queue.
     @StateObject private var session = CamSession()
 
+    /// Drives the mirror's outline (`mirrorShape`): a circle or a rounded square.
+    @ObservedObject private var settings = AppSettings.shared
+
     var body: some View {
         // 16:10 mirror, clipped to the island's tall body. The host applies outer
         // padding/bottom inset, so we just fill what we're given.
@@ -42,7 +45,9 @@ struct CamView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.black)
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        // Clip the live mirror to the user's chosen outline: a circle, or a
+        // continuous rounded square. Different concrete Shapes, so branch the clip.
+        .modifier(MirrorClip(shape: settings.mirrorShape))
         .onAppear {
             // Request-then-start. If already authorized, requestAccess returns
             // immediately on the next runloop without re-prompting.
@@ -63,6 +68,22 @@ struct CamView: View {
 
     private func hint(_ text: String, symbol: String) -> some View {
         EmptyState(symbol: symbol, title: text)
+    }
+}
+
+/// Clips the mirror to `mirrorShape`. `clipShape` is generic over a single
+/// concrete Shape, so the circle / rounded-square cases each clip in their own
+/// branch rather than smuggling two types through one call.
+private struct MirrorClip: ViewModifier {
+    let shape: MirrorShape
+
+    func body(content: Content) -> some View {
+        switch shape {
+        case .circle:
+            content.clipShape(Circle())
+        case .square:
+            content.clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
     }
 }
 

@@ -22,7 +22,10 @@ struct ExpandedIsland: View {
                 // Volume/brightness feedback while open: the compact HUD pill never
                 // renders in the expanded phase, so a transient chip floats just under
                 // the notch (where HUD feedback naturally appears) on any key change.
-                ExpandedHUDChip(hud: state.hud, brightness: state.brightness)
+                // Gated off → no HUD feedback at all while the island is open.
+                if AppSettings.shared.hudShowInOpenNotch {
+                    ExpandedHUDChip(hud: state.hud, brightness: state.brightness)
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .padding(.horizontal, IslandMetrics.outerPadH)
@@ -240,25 +243,36 @@ struct ExpandedHUDChip: View {
     var body: some View {
         Group {
             if let level = brightness.event {
-                chip { BrightnessPill(level: level) }
+                chip(level: level) { BrightnessPill(level: level) }
             } else if let event = hud.event {
-                chip { HUDPill(event: event, device: hud.device) }
+                // Mirror the pill's bar: a muted volume reads as 0%.
+                chip(level: event.muted ? 0 : event.level) { HUDPill(event: event, device: hud.device) }
             }
         }
         .animation(Motion.pillOut, value: hud.event)
         .animation(Motion.pillOut, value: brightness.event)
     }
 
-    private func chip<C: View>(@ViewBuilder _ content: () -> C) -> some View {
-        content()
-            .frame(width: 210)
-            .padding(.vertical, 8)
-            .background(.black.opacity(0.6), in: Capsule())
-            .background(.ultraThinMaterial, in: Capsule())
-            .overlay(Capsule().strokeBorder(.white.opacity(0.12), lineWidth: 1))
-            .shadow(color: .black.opacity(0.45), radius: 10, y: 4)
-            .padding(.top, 2)
-            .transition(.move(edge: .top).combined(with: .opacity))
+    private func chip<C: View>(level: Float, @ViewBuilder _ content: () -> C) -> some View {
+        HStack(spacing: 8) {
+            content()
+            // The reused pills only render glyph + bar; the numeric % is opt-in here,
+            // a quiet monospaced label trailing the bar so the chip width stays steady.
+            if AppSettings.shared.hudOpenNotchPercent {
+                Text("\(Int(level * 100))%")
+                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(Island.secondary)
+            }
+        }
+        .frame(width: 210)
+        .padding(.vertical, 8)
+        .padding(.horizontal, AppSettings.shared.hudOpenNotchPercent ? 6 : 0)
+        .background(.black.opacity(0.6), in: Capsule())
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay(Capsule().strokeBorder(.white.opacity(0.12), lineWidth: 1))
+        .shadow(color: .black.opacity(0.45), radius: 10, y: 4)
+        .padding(.top, 2)
+        .transition(.move(edge: .top).combined(with: .opacity))
     }
 }
 

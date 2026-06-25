@@ -103,6 +103,35 @@ struct SettingsPill: View {
     }
 }
 
+/// A subtle inline "Soon" badge that trails a row title whose behavior isn't wired
+/// up yet. Greyer than `SettingsPill` so it reads as disabled rather than featured.
+struct SoonBadge: View {
+    var body: some View {
+        Text("Soon".uppercased())
+            .font(.system(size: 9, weight: .bold))
+            .tracking(0.5)
+            .foregroundStyle(Island.tertiary)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(Island.surfaceHover)
+            .clipShape(Capsule())
+    }
+}
+
+private extension View {
+    /// Dims and fully disables a row whose behavior is "coming soon".
+    @ViewBuilder
+    func soonStyle(_ soon: Bool) -> some View {
+        if soon {
+            self.opacity(0.45)
+                .disabled(true)
+                .allowsHitTesting(false)
+        } else {
+            self
+        }
+    }
+}
+
 // MARK: - Row
 
 /// A single settings row: a title (with optional subtitle) on the left, the supplied
@@ -110,20 +139,25 @@ struct SettingsPill: View {
 struct SettingsRow<Trailing: View>: View {
     private let title: String
     private let subtitle: String?
+    private let soon: Bool
     private let trailing: Trailing
 
-    init(_ title: String, subtitle: String? = nil, @ViewBuilder trailing: () -> Trailing) {
+    init(_ title: String, subtitle: String? = nil, soon: Bool = false, @ViewBuilder trailing: () -> Trailing) {
         self.title = title
         self.subtitle = subtitle
+        self.soon = soon
         self.trailing = trailing()
     }
 
     var body: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Island.primary)
+                HStack(spacing: 7) {
+                    Text(title)
+                        .font(.system(size: 13))
+                        .foregroundStyle(Island.primary)
+                    if soon { SoonBadge() }
+                }
                 if let subtitle {
                     Text(subtitle)
                         .font(.system(size: 11.5))
@@ -145,21 +179,24 @@ struct SettingsRow<Trailing: View>: View {
 struct ToggleRow: View {
     private let title: String
     private let subtitle: String?
+    private let soon: Bool
     private let isOn: Binding<Bool>
 
-    init(_ title: String, subtitle: String? = nil, isOn: Binding<Bool>) {
+    init(_ title: String, subtitle: String? = nil, soon: Bool = false, isOn: Binding<Bool>) {
         self.title = title
         self.subtitle = subtitle
+        self.soon = soon
         self.isOn = isOn
     }
 
     var body: some View {
-        SettingsRow(title, subtitle: subtitle) {
+        SettingsRow(title, subtitle: subtitle, soon: soon) {
             Toggle("", isOn: isOn)
                 .labelsHidden()
                 .toggleStyle(.switch)
                 .tint(Island.accent)
         }
+        .soonStyle(soon)
     }
 }
 
@@ -168,16 +205,18 @@ struct ToggleRow: View {
 struct PickerRow<T: SettingsOption>: View {
     private let title: String
     private let subtitle: String?
+    private let soon: Bool
     private let selection: Binding<T>
 
-    init(_ title: String, subtitle: String? = nil, selection: Binding<T>) {
+    init(_ title: String, subtitle: String? = nil, soon: Bool = false, selection: Binding<T>) {
         self.title = title
         self.subtitle = subtitle
+        self.soon = soon
         self.selection = selection
     }
 
     var body: some View {
-        SettingsRow(title, subtitle: subtitle) {
+        SettingsRow(title, subtitle: subtitle, soon: soon) {
             Menu {
                 ForEach(Array(T.allCases)) { option in
                     Button {
@@ -198,6 +237,7 @@ struct PickerRow<T: SettingsOption>: View {
             .fixedSize()
             .tint(Island.accent)
         }
+        .soonStyle(soon)
     }
 }
 
@@ -226,19 +266,21 @@ struct MenuLabel: View {
 /// A row whose trailing control is a fixed-width slider plus a tabular value label.
 struct SliderRow: View {
     private let title: String
+    private let soon: Bool
     private let value: Binding<Double>
     private let range: ClosedRange<Double>
     private let format: (Double) -> String
 
-    init(_ title: String, value: Binding<Double>, in range: ClosedRange<Double>, format: @escaping (Double) -> String) {
+    init(_ title: String, soon: Bool = false, value: Binding<Double>, in range: ClosedRange<Double>, format: @escaping (Double) -> String) {
         self.title = title
+        self.soon = soon
         self.value = value
         self.range = range
         self.format = format
     }
 
     var body: some View {
-        SettingsRow(title) {
+        SettingsRow(title, soon: soon) {
             HStack(spacing: 10) {
                 Slider(value: value, in: range)
                     .frame(width: 210)
@@ -249,6 +291,7 @@ struct SliderRow: View {
                     .frame(width: 46, alignment: .trailing)
             }
         }
+        .soonStyle(soon)
     }
 }
 
