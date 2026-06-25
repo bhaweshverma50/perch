@@ -109,20 +109,39 @@ final class HUDMonitor: ObservableObject {
               id != kAudioObjectUnknown else { return }
         deviceID = id
 
-        // Some devices only publish per-channel volume — fall back to channel 1.
-        if !AudioObjectHasProperty(deviceID, &volumeAddress) {
+        // Gate on whether the property is actually SETTABLE, not merely present.
+        // Many Bluetooth headsets and the virtual devices apps install for calls
+        // (Slack huddle / Zoom / Krisp / ZoomAudioDevice) publish a READ-ONLY
+        // VolumeScalar — HasProperty is true but writes no-op. Swallowing the key then
+        // dead-ends it (no volume change AND no native HUD). If it isn't settable,
+        // leave the capability false so the keys pass straight through to the system.
+        // Prefer the master element; fall back to channel 1 — whichever is settable.
+        volumeAddress.mElement = kAudioObjectPropertyElementMain
+        var canVolume = isSettable(&volumeAddress)
+        if !canVolume {
             volumeAddress.mElement = 1
+            canVolume = isSettable(&volumeAddress)
+            if !canVolume { volumeAddress.mElement = kAudioObjectPropertyElementMain }
         }
-        let canVolume = AudioObjectHasProperty(deviceID, &volumeAddress)
-        let canMute = AudioObjectHasProperty(deviceID, &muteAddress)
-        if canVolume {
+        let volumeOK = canVolume, muteOK = isSettable(&muteAddress)
+        if volumeOK {
             AudioObjectAddPropertyListenerBlock(deviceID, &volumeAddress, .main, listener)
         }
-        if canMute {
+        if muteOK {
             AudioObjectAddPropertyListenerBlock(deviceID, &muteAddress, .main, listener)
         }
-        capability.withLock { $0 = Capability(volume: canVolume, mute: canMute) }
+        capability.withLock { $0 = Capability(volume: volumeOK, mute: muteOK) }
         device = readDevice()
+    }
+
+    /// True only if the property both EXISTS and accepts writes on the current device.
+    /// `AudioObjectHasProperty` alone isn't enough — a read-only VolumeScalar (Bluetooth,
+    /// call/conferencing virtual devices) would otherwise swallow the key with no effect.
+    private func isSettable(_ addr: inout AudioObjectPropertyAddress) -> Bool {
+        guard deviceID != kAudioObjectUnknown, AudioObjectHasProperty(deviceID, &addr) else { return false }
+        var settable: DarwinBoolean = false
+        guard AudioObjectIsPropertySettable(deviceID, &addr, &settable) == noErr else { return false }
+        return settable.boolValue
     }
 
     private func detach() {
@@ -219,7 +238,7 @@ final class HUDMonitor: ObservableObject {
             switch key {
             case .soundUp:   self?.adjustVolume(.up)
             case .soundDown: self?.adjustVolume(.down)
-            case .mute:      self?.toggleMute()
+            case .mute:      if self?.toggleMute() == false { self?.capability.withLock { $0.mute = false } }
             case .brightnessUp, .brightnessDown: self?.brightnessApply?(key)
             }
         }
@@ -236,7 +255,12 @@ final class HUDMonitor: ObservableObject {
     /// level even though the level moved. On main (onKey is dispatched to main).
     func adjustVolume(_ dir: VolumeMath.Direction) {
         if isMuted() { forceUnmute() }
-        setVolume(VolumeMath.stepped(currentVolume(), dir))
+        if !setVolume(VolumeMath.stepped(currentVolume(), dir)) {
+            // The device rejected the write (went read-only — e.g. a call grabbed it
+            // without changing the default device, so `reattach` never re-checked).
+            // Stop swallowing so the NEXT press reaches the native HUD, not this dead end.
+            capability.withLock { $0.volume = false }
+        }
     }
 
     func currentVolume() -> Float {
