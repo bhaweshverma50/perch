@@ -62,7 +62,6 @@ final class IslandState: ObservableObject {
     let hud = HUDMonitor()
     let brightness = BrightnessController()
     let power = PowerMonitor()
-    let avActivity = AVActivityMonitor()
 
     /// Rail membership honors the user's module toggles. The mirror lives in the media
     /// dashboard now, so the `.cam` tab is dropped from the top bar.
@@ -134,12 +133,6 @@ final class IslandState: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.restingChanged() }
             .store(in: &bag)
-        avActivity.objectWillChange
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                DispatchQueue.main.async { self?.restingChanged() }
-            }
-            .store(in: &bag)
         // Counts that feed hull sizing (content-hugging heights/widths).
         menuBar.objectWillChange
             .receive(on: DispatchQueue.main)
@@ -147,7 +140,9 @@ final class IslandState: ObservableObject {
             .store(in: &bag)
         today.$events.map(\.count).removeDuplicates()
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.objectWillChange.send() }
+            // Animated: the calendar column appears/leaves the media dashboard as events
+            // load, so the hull width should morph smoothly, not jump.
+            .sink { [weak self] _ in withAnimation(Motion.tabMorph) { self?.objectWillChange.send() } }
             .store(in: &bag)
         clipboard.$items.map(\.isEmpty).removeDuplicates()
             .receive(on: DispatchQueue.main)
@@ -183,11 +178,6 @@ final class IslandState: ObservableObject {
         media.startAmbientPolling()
         hud.start()
         power.start()
-        if settings.privacyDotsEnabled { avActivity.start() }
-        settings.$privacyDotsEnabled
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] on in if on { self?.avActivity.start() } }
-            .store(in: &bag)
         // Brightness rides the SAME media-key tap as volume (one interceptor). The
         // tap-thread predicate must NOT read @MainActor state: brightnessShouldSwallow
         // is just a lock read via canControlNow(), which already folds in capability
@@ -247,10 +237,9 @@ final class IslandState: ObservableObject {
     /// (transient pill > now-playing wings > background activity > invisible)
     /// is unit-tested.
     nonisolated static func resting(hudActive: Bool = false, chargeActive: Bool = false,
-                                    mediaPlaying: Bool, focusActive: Bool,
-                                    avActive: Bool = false) -> IslandPhase {
+                                    mediaPlaying: Bool, focusActive: Bool) -> IslandPhase {
         if hudActive || chargeActive || mediaPlaying { return .compact }
-        if focusActive || avActive { return .minimal }
+        if focusActive { return .minimal }
         return .idle
     }
 
@@ -290,8 +279,7 @@ final class IslandState: ObservableObject {
         Self.resting(hudActive: hud.event != nil || brightness.event != nil,
                      chargeActive: power.event != nil,
                      mediaPlaying: mediaPresent,
-                     focusActive: pomodoro.isActive,
-                     avActive: avActivity.isActive)
+                     focusActive: pomodoro.isActive)
     }
 
     private func setPhase(_ p: IslandPhase) {

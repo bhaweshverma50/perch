@@ -8,38 +8,92 @@ struct ShelfView: View {
 
     var body: some View {
         if state.shelf.isEmpty {
-            EmptyState(symbol: "tray.and.arrow.down", title: "Drop files here to stash them")
+            emptyShelf
         } else {
-            HStack(spacing: 10) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 12) {
-                        ForEach(state.shelf, id: \.self) { url in
-                            ShelfItem(url: url) {
-                                state.shelf.removeAll { $0 == url }
-                            }
-                        }
+            populatedShelf
+        }
+    }
+
+    /// Two dashed zones filling the width: a narrow AirDrop drop target (beam files
+    /// straight over) and a wide stash zone (drop to keep on the shelf).
+    private var emptyShelf: some View {
+        HStack(spacing: 12) {
+            dropZone(symbol: "square.and.arrow.up", title: "AirDrop")
+                .frame(width: 168)
+                .onDrop(of: [UTType.fileURL], isTargeted: nil) { airDrop($0) }
+            dropZone(symbol: "arrow.down.to.line", title: "Drop files here")
+                .frame(maxWidth: .infinity)
+        }
+    }
+
+    /// Both zones share one design — same icon size/color, label, and centering — so
+    /// they read as a matched pair (only the glyph + label differ).
+    private func dropZone(symbol: String, title: String) -> some View {
+        VStack(spacing: 10) {
+            Image(systemName: symbol)
+                .font(.system(size: 24, weight: .regular))
+                .foregroundStyle(Island.secondary)
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Island.secondary)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(Island.hairline, style: StrokeStyle(lineWidth: 1.5, dash: [6, 5]))
+        )
+        .contentShape(Rectangle())
+    }
+
+    private var populatedShelf: some View {
+        HStack(spacing: 10) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 12) {
+                    ForEach(state.shelf, id: \.self) { url in
+                        ShelfItem(url: url) { state.shelf.removeAll { $0 == url } }
                     }
-                    .padding(.horizontal, 2)
                 }
-                // Pinned right: beam the whole shelf over AirDrop in one go.
-                Button {
-                    state.cancelCollapse()
-                    NSSharingService(named: .sendViaAirDrop)?.perform(withItems: state.shelf)
-                } label: {
-                    VStack(spacing: 3) {
-                        Image(systemName: "square.and.arrow.up")
-                            .font(.system(size: 14, weight: .semibold))
-                        Text("AirDrop")
-                            .font(Island.micro)
-                    }
-                    .frame(width: 52, height: 52)
+                .padding(.horizontal, 2)
+            }
+            // Pinned right: beam the whole shelf over AirDrop in one go.
+            Button {
+                state.cancelCollapse()
+                NSSharingService(named: .sendViaAirDrop)?.perform(withItems: state.shelf)
+            } label: {
+                VStack(spacing: 3) {
+                    Image(systemName: "square.and.arrow.up")
+                        .font(.system(size: 14, weight: .semibold))
+                    Text("AirDrop")
+                        .font(Island.micro)
                 }
-                .buttonStyle(IslandChipStyle(shape: AnyShape(RoundedRectangle(cornerRadius: 9, style: .continuous))))
-                .foregroundStyle(.white.opacity(0.8))
-                .help("Send everything on the shelf via AirDrop")
-                .accessibilityLabel(Text("AirDrop the whole shelf"))
+                .frame(width: 52, height: 52)
+            }
+            .buttonStyle(IslandChipStyle(shape: AnyShape(RoundedRectangle(cornerRadius: 9, style: .continuous))))
+            .foregroundStyle(.white.opacity(0.8))
+            .help("Send everything on the shelf via AirDrop")
+            .accessibilityLabel(Text("AirDrop the whole shelf"))
+        }
+    }
+
+    /// Beam dropped files straight over AirDrop (skips the shelf).
+    private func airDrop(_ providers: [NSItemProvider]) -> Bool {
+        let group = DispatchGroup()
+        var urls: [URL] = []
+        for p in providers {
+            group.enter()
+            _ = p.loadObject(ofClass: URL.self) { url, _ in
+                DispatchQueue.main.async {
+                    if let url { urls.append(url) }
+                    group.leave()
+                }
             }
         }
+        group.notify(queue: .main) {
+            guard !urls.isEmpty else { return }
+            state.cancelCollapse()
+            NSSharingService(named: .sendViaAirDrop)?.perform(withItems: urls)
+        }
+        return true
     }
 }
 
@@ -89,9 +143,7 @@ struct ShelfItem: View {
 struct MediaView: View {
     @ObservedObject var media: MediaBridge
     var artworkNS: Namespace.ID
-    /// Solo media gets a big cover; the dashboard slice runs dense (smaller everything)
-    /// so it still fits beside the calendar / mirror columns.
-    var artSize: CGFloat = 100
+    /// Dense = the dashboard slice (smaller text/controls beside calendar/mirror).
     var dense: Bool = false
     /// Optimistic local "liked" hint (synced to Music via AppleScript; a visual-only
     /// hint for Spotify, which exposes no like API). Resets each track.
@@ -99,13 +151,7 @@ struct MediaView: View {
 
     var body: some View {
         HStack(spacing: dense ? 12 : 18) {
-            ArtworkThumb(image: media.artwork, size: artSize, corner: dense ? 8 : 12)
-                .matchedGeometryEffect(id: "media.art", in: artworkNS)
-                // Source badge (Spotify / Music / browser app icon) on the art corner.
-                .overlay(alignment: .bottomTrailing) {
-                    SourceBadge(bundleID: media.sourceBundleID).padding(4)
-                }
-                .shadow(color: .black.opacity(0.45), radius: 8, y: 3)
+            cover
 
             VStack(alignment: .leading, spacing: 0) {
                 Text(media.trackTitle)
@@ -123,11 +169,39 @@ struct MediaView: View {
                 MediaTransport(media: media, liked: $liked, dense: dense)
                     .padding(.top, dense ? 7 : 11)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .foregroundStyle(.white)
-        .padding(dense ? 8 : 14)
+        .padding(dense ? 8 : 12)
         .onChange(of: media.trackTitle) { _, _ in liked = false }
+    }
+
+    /// Square cover sized to fill the card's height — a GeometryReader gives it the row
+    /// height, `aspectRatio(1)` keeps it square, so it grows/shrinks with the card.
+    private var cover: some View {
+        GeometryReader { geo in
+            Group {
+                if let img = media.artwork {
+                    Image(nsImage: img).resizable().aspectRatio(contentMode: .fill)
+                } else {
+                    ZStack {
+                        Rectangle().fill(.white.opacity(0.08))
+                        Image(systemName: "music.note")
+                            .font(.system(size: 24))
+                            .foregroundStyle(Island.tertiary)
+                    }
+                }
+            }
+            .frame(width: geo.size.height, height: geo.size.height)
+            .clipShape(RoundedRectangle(cornerRadius: dense ? 8 : 12, style: .continuous))
+            .matchedGeometryEffect(id: "media.art", in: artworkNS)
+            .overlay(alignment: .bottomTrailing) {
+                SourceBadge(bundleID: media.sourceBundleID).padding(4)
+            }
+            .shadow(color: .black.opacity(0.45), radius: 8, y: 3)
+        }
+        .aspectRatio(1, contentMode: .fit)
     }
 }
 
@@ -462,8 +536,14 @@ struct ClipboardView: View {
                 if rows.isEmpty {
                     EmptyState(symbol: "magnifyingglass", title: "No clips match “\(query)”")
                 } else {
+                    // Adaptive grid — one wide column on a narrow hull, more as the
+                    // expanded width grows, so the clips fill the space instead of a
+                    // single skinny stripe.
                     ScrollView(showsIndicators: false) {
-                        VStack(spacing: 4) {
+                        LazyVGrid(
+                            columns: [GridItem(.adaptive(minimum: 240), spacing: 8)],
+                            spacing: 8
+                        ) {
                             ForEach(rows) { clip in
                                 ClipRow(item: clip,
                                         copied: copiedID == clip.id,
@@ -574,6 +654,10 @@ private struct ClipRow: View {
                 }
                 .frame(width: 48, alignment: .trailing)
             }
+            // Fixed row height → uniform grid cells, so hovering (content swap) and
+            // lazy re-measurement on scroll can't shift the layout (the jitter / edge
+            // scroll-jumps). Hover now only fades the trailing actions, never resizes.
+            .frame(height: 42)
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
             .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))

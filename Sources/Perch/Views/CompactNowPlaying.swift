@@ -14,7 +14,6 @@ struct CompactNowPlaying: View {
     @ObservedObject var hud: HUDMonitor
     @ObservedObject var brightness: BrightnessController
     @ObservedObject var power: PowerMonitor
-    @ObservedObject var avActivity: AVActivityMonitor
     let notchWidth: CGFloat
     var mediaPresent: Bool
     /// True during the brief post-track-change window: the title flashes in the under-

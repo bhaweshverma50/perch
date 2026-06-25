@@ -155,7 +155,6 @@ struct IslandRootView: View {
             CompactNowPlaying(media: state.media, pomodoro: pomodoro,
                               hud: state.hud, brightness: state.brightness,
                               power: state.power,
-                              avActivity: state.avActivity,
                               notchWidth: geometry.notchWidth,
                               mediaPresent: state.mediaPresent,
                               sneaking: state.sneaking,
@@ -164,7 +163,7 @@ struct IslandRootView: View {
                        height: hull(for: .compact).height, alignment: .top)
                 .transition(.opacity.animation(Motion.contentIn))
         } else if phase == .minimal {
-            MinimalLip(pomodoro: pomodoro, avActivity: state.avActivity)
+            MinimalLip(pomodoro: pomodoro)
                 .frame(width: hull(for: .minimal).width,
                        height: hull(for: .minimal).height, alignment: .bottom)
                 .transition(.opacity.animation(Motion.contentIn))
@@ -274,19 +273,15 @@ struct EdgeHairline: Shape {
     }
 }
 
-/// Minimal phase: background activity peeking out of the lip below the notch —
-/// the focus session's progress line, and/or the mic/cam privacy dots.
+/// Minimal phase: background activity peeking out of the lip below the notch — the
+/// focus session's progress line. (Mic/cam privacy markers were removed.)
 struct MinimalLip: View {
     @ObservedObject var pomodoro: PomodoroModel
-    @ObservedObject var avActivity: AVActivityMonitor
 
     var body: some View {
         HStack(spacing: 6) {
             if pomodoro.isActive {
                 PomodoroGlowBar(model: pomodoro)
-            }
-            if avActivity.micActive || avActivity.camActive {
-                PrivacyDots(mic: avActivity.micActive, cam: avActivity.camActive)
             }
         }
         .padding(.horizontal, 14)
@@ -294,41 +289,6 @@ struct MinimalLip: View {
         // it from kissing the lip's rounded edge, centered under the notch.
         .padding(.bottom, 3)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-    }
-}
-
-/// The system privacy indicators, mirrored: orange mic = some app holds the
-/// microphone, green camera = some app holds the camera. Honest "you're in a
-/// call / on air" signal — rendered as a compact tinted capsule (one badge, both
-/// glyphs when both are live) so it reads as a deliberate chip, not a stray dot.
-struct PrivacyDots: View {
-    let mic: Bool
-    let cam: Bool
-
-    var body: some View {
-        HStack(spacing: 4) {
-            if mic {
-                Image(systemName: "mic.fill").foregroundStyle(Island.focus)
-            }
-            if cam {
-                Image(systemName: "video.fill").foregroundStyle(Island.camera)
-            }
-        }
-        .font(Island.micro)
-        .padding(.horizontal, 4)
-        .padding(.vertical, 2)
-        .background(tint.opacity(0.15), in: Capsule())
-        .overlay(Capsule().stroke(tint.opacity(0.30), lineWidth: 0.5))
-        .accessibilityLabel(Text([mic ? "Microphone in use" : nil,
-                                  cam ? "Camera in use" : nil]
-            .compactMap { $0 }.joined(separator: ", ")))
-    }
-
-    /// Both live → a neutral white wash so neither accent dominates the tint;
-    /// single source → that source's accent.
-    private var tint: Color {
-        if mic && cam { return Island.primary }
-        return mic ? Island.focus : Island.camera
     }
 }
 

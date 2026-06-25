@@ -61,23 +61,19 @@ final class IslandMetricsTests: XCTestCase {
         XCTAssertEqual(synth.hullSize(phase: .minimal, tab: .media), synth.notch)
     }
 
-    func testExpandedHullsAreContentHugging() {
-        // No more fixed 580×230 — every module declares its own hull (heights vary;
-        // widths share the rail floor unless content pushes wider).
-        XCTAssertEqual(m.hullSize(phase: .expanded, tab: .media), CGSize(width: 430, height: 180))
-        XCTAssertEqual(m.hullSize(phase: .expanded, tab: .shelf, shelfCount: 0), CGSize(width: 430, height: 100))
-        XCTAssertEqual(m.hullSize(phase: .expanded, tab: .clipboard), CGSize(width: 430, height: 236))
-        XCTAssertEqual(m.hullSize(phase: .expanded, tab: .cam).height, 236)
-        XCTAssertLessThan(m.hullSize(phase: .expanded, tab: .shortcuts).height,
-                          m.hullSize(phase: .expanded, tab: .today).height)
-    }
-
-    func testShelfHullGrowsWithItemsAndClamps() {
-        let one = m.hullSize(phase: .expanded, tab: .shelf, shelfCount: 1)
-        let four = m.hullSize(phase: .expanded, tab: .shelf, shelfCount: 4)
-        XCTAssertGreaterThan(four.width, one.width)
-        let many = m.hullSize(phase: .expanded, tab: .shelf, shelfCount: 40)
-        XCTAssertLessThanOrEqual(many.width, IslandMetrics.maxHull.width)
+    func testExpandedSizeIsUniformAcrossTabs() {
+        // Every tab shares ONE expanded size — the home (media) width and a single
+        // height — so switching modules never resizes the island.
+        let home = m.hullSize(phase: .expanded, tab: .media)
+        XCTAssertEqual(home, CGSize(width: 460, height: IslandMetrics.expandedHeight))
+        for tab in IslandTab.allCases {
+            XCTAssertEqual(m.hullSize(phase: .expanded, tab: tab, shelfCount: 4, barItems: 6),
+                           home, "\(tab) size matches home")
+        }
+        // …and never exceeds the pre-grown panel.
+        XCTAssertLessThanOrEqual(m.hullSize(phase: .expanded, tab: .shelf, shelfCount: 40).width,
+                                 IslandMetrics.maxHull.width)
+        XCTAssertLessThanOrEqual(home.height, IslandMetrics.maxHull.height)
     }
 
     func testEveryHullFitsInsideTheMaxHull() {
@@ -153,11 +149,10 @@ final class IslandMetricsTests: XCTestCase {
     func testRestingPhaseNewSignals() {
         XCTAssertEqual(IslandState.resting(chargeActive: true, mediaPlaying: false, focusActive: false),
                        .compact, "a charge pill wakes the compact hull")
-        XCTAssertEqual(IslandState.resting(mediaPlaying: false, focusActive: false, avActive: true),
-                       .minimal, "mic/cam in use peeks out as a minimal dot")
-        XCTAssertEqual(IslandState.resting(hudActive: true, mediaPlaying: false, focusActive: false,
-                                           avActive: true),
-                       .compact, "transient pills outrank background dots")
+        XCTAssertEqual(IslandState.resting(mediaPlaying: false, focusActive: true),
+                       .minimal, "a focus session peeks out as a minimal glow")
+        XCTAssertEqual(IslandState.resting(hudActive: true, mediaPlaying: false, focusActive: true),
+                       .compact, "transient pills outrank background activity")
     }
 
     func testCompactHullHugsWithoutMedia() {
@@ -170,32 +165,25 @@ final class IslandMetricsTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(pillOnly.height, 48, "the pill (single-line) must never clip")
     }
 
-    func testExpandedHullsHugEmptyStates() {
-        let m = IslandMetrics(notch: CGSize(width: 185, height: 32))
-        XCTAssertLessThan(m.hullSize(phase: .expanded, tab: .clipboard, clipsEmpty: true).height,
-                          m.hullSize(phase: .expanded, tab: .clipboard, clipsEmpty: false).height)
-        XCTAssertLessThan(m.hullSize(phase: .expanded, tab: .today, todayCount: 0).height,
-                          m.hullSize(phase: .expanded, tab: .today, todayCount: 4).height)
-    }
-
     // MARK: - Media-tab "Home" dashboard
 
     func testMediaDashboardGrowsWithColumnsAndStaysWithinMaxHull() {
         let wide: CGFloat = 1512   // a notched MacBook
-        // No side columns → the solo media hull, byte-for-byte unchanged.
-        XCTAssertEqual(m.hullSize(phase: .expanded, tab: .media), CGSize(width: 430, height: 180))
+        // No side columns → the solo media hull (uniform expanded height).
+        XCTAssertEqual(m.hullSize(phase: .expanded, tab: .media),
+                       CGSize(width: 460, height: IslandMetrics.expandedHeight))
 
         let mirrorOnly = m.hullSize(phase: .expanded, tab: .media, dashMirror: true, screenWidth: wide)
         let calOnly = m.hullSize(phase: .expanded, tab: .media, dashCalendar: true, screenWidth: wide)
         let both = m.hullSize(phase: .expanded, tab: .media,
                               dashCalendar: true, dashMirror: true, screenWidth: wide)
         // Each added column makes the media tab WIDER than solo, and two beats one.
-        XCTAssertGreaterThan(mirrorOnly.width, 430)
-        XCTAssertGreaterThan(calOnly.width, 430)
+        XCTAssertGreaterThan(mirrorOnly.width, 460)
+        XCTAssertGreaterThan(calOnly.width, 460)
         XCTAssertGreaterThan(both.width, calOnly.width)
         XCTAssertGreaterThan(both.width, mirrorOnly.width)
-        // A side column also grows the body taller (event rows / mirror tile).
-        XCTAssertGreaterThan(both.height, 124)
+        // The shared height stays within the pre-grown panel.
+        XCTAssertLessThanOrEqual(both.height, IslandMetrics.maxHull.height)
         // The pre-grown panel invariant: the widest dashboard still fits the max hull.
         XCTAssertLessThanOrEqual(both.width, IslandMetrics.maxHull.width)
         XCTAssertLessThanOrEqual(both.height, IslandMetrics.maxHull.height)
@@ -205,7 +193,7 @@ final class IslandMetricsTests: XCTestCase {
         // A cramped width that fits media + calendar but not the mirror too: the
         // dashboard sheds the mirror (the cheaper-to-lose column) before the
         // calendar, and never grows past what the screen can host.
-        let narrow: CGFloat = 620
+        let narrow: CGFloat = 760
         let both = m.hullSize(phase: .expanded, tab: .media,
                               dashCalendar: true, dashMirror: true, screenWidth: narrow)
         XCTAssertLessThanOrEqual(both.width, narrow - 48,

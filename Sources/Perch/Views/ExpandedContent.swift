@@ -76,8 +76,7 @@ struct MediaDashboard: View {
             // Media keeps its full body when solo; shares a fixed slice once a side
             // column joins (widths mirror IslandMetrics.dash* so nothing clips). The
             // shared slice is tight, so it runs dense (smaller art + controls).
-            MediaView(media: state.media, artworkNS: artworkNS,
-                      artSize: hasColumn ? 66 : 100, dense: hasColumn)
+            MediaView(media: state.media, artworkNS: artworkNS, dense: hasColumn)
                 .frame(maxWidth: hasColumn ? IslandMetrics.dashMediaWidth : .infinity)
 
             if dash.calendar {
