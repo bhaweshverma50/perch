@@ -10,6 +10,7 @@ final class MediaRemoteStream {
         var hasItem: Bool
         var title: String
         var artist: String
+        var album: String
         var playing: Bool
         /// Elapsed seconds at `elapsedAt` — live position = elapsed + (now - elapsedAt)
         /// while playing.
@@ -193,6 +194,7 @@ final class MediaRemoteStream {
             hasItem: title != nil,
             title: title ?? "",
             artist: payload["artist"] as? String ?? "",
+            album: payload["album"] as? String ?? "",
             playing: payload["playing"] as? Bool ?? false,
             elapsed: payload["elapsedTime"] as? Double ?? 0,
             elapsedAt: (payload["timestamp"] as? String).flatMap(Self.isoFormatter.date(from:)) ?? Date(),

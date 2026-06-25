@@ -176,7 +176,7 @@ final class AppSettings: ObservableObject {
         mediaInactivityTimeout = defaults.object(forKey: "mediaInactivityTimeout") as? Int ?? 3
         fullScreenBehavior = Self.readEnum(defaults, "fullScreenBehavior", .hideForMediaApp)
         mediaControlsOrder = defaults.array(forKey: "mediaControlsOrder") as? [String] ?? ["shuffle", "previous", "playPause", "next", "favorite"]
-        showLyrics = defaults.object(forKey: "showLyrics") as? Bool ?? false
+        showLyrics = defaults.object(forKey: "showLyrics") as? Bool ?? true
 
         // Calendar
         showCalendar = defaults.object(forKey: "showCalendar") as? Bool ?? true

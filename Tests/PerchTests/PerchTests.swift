@@ -727,3 +727,34 @@ final class AppVersionTests: XCTestCase {
         XCTAssertFalse(AppVersion.current.isEmpty)
     }
 }
+
+final class LyricsTests: XCTestCase {
+    func testLRCParserTimesSortsKeepsBlanksAndOffset() {
+        let lrc = """
+        [offset:+500]
+        [00:12.00]First
+        [00:09.50]Earlier
+        [00:15.00]
+        [01:03.20]Late
+        """
+        let lines = LRCParser.parse(lrc)
+        XCTAssertEqual(lines.count, 4)                               // 3 text + 1 blank gap
+        XCTAssertEqual(lines[0].text, "Earlier")                    // sorted ascending
+        XCTAssertEqual(lines[0].time, 9.5 - 0.5, accuracy: 0.001)   // offset applied
+        XCTAssertEqual(lines[1].time, 12.0 - 0.5, accuracy: 0.001)
+        XCTAssertEqual(lines[2].text, "")                           // blank kept
+        XCTAssertEqual(lines[3].time, 63.2 - 0.5, accuracy: 0.001)  // mm:ss.cs parsed
+    }
+
+    func testLRCParserIgnoresUntaggedLines() {
+        XCTAssertTrue(LRCParser.parse("just some plain text\nno timestamps here").isEmpty)
+    }
+
+    func testCleanStripsMatchBreakingSuffixes() {
+        XCTAssertEqual(LyricsService.clean("Te Amo (Duet)"), "Te Amo")
+        XCTAssertEqual(LyricsService.clean(#"Gazab Ka Hai Din (From "Dil Juunglee")"#), "Gazab Ka Hai Din")
+        XCTAssertEqual(LyricsService.clean("Tum Hi Ho - Aashiqui 2"), "Tum Hi Ho")
+        XCTAssertEqual(LyricsService.clean("Song feat. Someone"), "Song")
+        XCTAssertEqual(LyricsService.clean("Sky is the Limit"), "Sky is the Limit")   // untouched
+    }
+}

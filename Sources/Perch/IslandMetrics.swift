@@ -163,7 +163,7 @@ struct IslandMetrics {
     /// One height shared by every expanded tab so switching modules never resizes the
     /// island vertically — the now-playing card, drop zones, clipboard grid, calendar,
     /// etc. all live in the same container and scroll/hug within it.
-    static let expandedHeight: CGFloat = 190
+    static let expandedHeight: CGFloat = 228
 
     /// Content-hugging expanded hulls (rail 32 + gap 4 + body + bottom 12 included).
     /// Every module is floored to `railFloor` — the rail renders on all of them.

@@ -10,6 +10,9 @@ import Combine
 final class MediaBridge: ObservableObject {
     @Published private(set) var trackTitle: String = "—"
     @Published private(set) var trackArtist: String = ""
+    /// Album name — sharpens the lyrics match. Free on the stream path (the adapter
+    /// emits it); left empty on the AppleScript fallback.
+    @Published private(set) var trackAlbum: String = ""
     @Published private(set) var isPlaying = false
     @Published private(set) var sourceName: String?
     /// Bundle id of the app the now-playing came from (Spotify / Music / a browser) —
@@ -123,6 +126,7 @@ final class MediaBridge: ObservableObject {
         guard snap.hasItem else {
             trackTitle = "Nothing playing"
             trackArtist = ""
+            trackAlbum = ""
             isPlaying = false
             artwork = nil
             durationSeconds = 0
@@ -133,6 +137,7 @@ final class MediaBridge: ObservableObject {
         }
         trackTitle = snap.title.isEmpty ? "—" : snap.title
         trackArtist = snap.artist
+        trackAlbum = snap.album
         isPlaying = snap.playing
         durationSeconds = snap.duration
         anchorElapsed = snap.elapsed

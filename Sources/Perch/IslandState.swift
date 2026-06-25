@@ -11,11 +11,11 @@ enum IslandTab: String, CaseIterable, Identifiable {
     /// inside Today as a session row. Rail membership comes from AppSettings.
     var icon: String {
         switch self {
-        case .shelf: return "tray.fill"
-        case .media: return "house.fill"           // the media tab IS the home dashboard
-        case .clipboard: return "doc.on.clipboard.fill"
+        case .shelf: return "tray"
+        case .media: return "house"               // the media tab IS the home dashboard
+        case .clipboard: return "doc.on.clipboard"
         case .today: return "calendar"
-        case .shortcuts: return "bolt.fill"
+        case .shortcuts: return "bolt"
         case .cam: return "web.camera"
         case .bar: return "menubar.rectangle"
         }
@@ -62,6 +62,7 @@ final class IslandState: ObservableObject {
     let hud = HUDMonitor()
     let brightness = BrightnessController()
     let power = PowerMonitor()
+    let lyrics = LyricsService()
 
     /// Rail membership honors the user's module toggles. The mirror lives in the media
     /// dashboard now, so the `.cam` tab is dropped from the top bar.
@@ -120,6 +121,15 @@ final class IslandState: ObservableObject {
         media.$trackTitle.removeDuplicates().dropFirst()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.flashSneakPeek() }
+            .store(in: &bag)
+        // Fetch lyrics on every track change (no dropFirst — the first track counts).
+        media.$trackTitle.removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.refreshLyrics() }
+            .store(in: &bag)
+        settings.$showLyrics.removeDuplicates().dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.refreshLyrics() }
             .store(in: &bag)
         hud.$event.map { $0 != nil }.removeDuplicates()
             .receive(on: DispatchQueue.main)
@@ -267,6 +277,11 @@ final class IslandState: ObservableObject {
         sneakWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + Double(max(1, settings.mediaInactivityTimeout)),
                                       execute: work)
+    }
+
+    private func refreshLyrics() {
+        lyrics.update(title: media.trackTitle, artist: media.trackArtist,
+                      album: media.trackAlbum, duration: media.durationSeconds)
     }
 
     private func setSneaking(_ on: Bool) {

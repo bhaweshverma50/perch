@@ -142,6 +142,7 @@ struct ShelfItem: View {
 
 struct MediaView: View {
     @ObservedObject var media: MediaBridge
+    @ObservedObject var lyrics: LyricsService
     var artworkNS: Namespace.ID
     /// Dense = the dashboard slice (smaller text/controls beside calendar/mirror).
     var dense: Bool = false
@@ -162,12 +163,16 @@ struct MediaView: View {
                     .foregroundStyle(Island.accent)
                     .lineLimit(1)
                     .padding(.top, 2)
-                // Room for a lyric line lands here later; the spacer holds it open and
-                // pushes the controls to the bottom.
-                Spacer(minLength: 8)
+                // 3-line karaoke (skeleton while loading, nothing otherwise),
+                // vertically centered in the gap between artist and transport — the
+                // two Spacers collapse together when there are no lyrics so the
+                // transport stays pinned to the bottom regardless.
+                Spacer(minLength: dense ? 4 : 8)
+                LyricsView(media: media, lyrics: lyrics, dense: dense)
+                Spacer(minLength: dense ? 4 : 8)
                 ScrubBar(media: media)
                 MediaTransport(media: media, liked: $liked, dense: dense)
-                    .padding(.top, dense ? 7 : 11)
+                    .padding(.top, dense ? 6 : 8)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         }
@@ -202,6 +207,63 @@ struct MediaView: View {
             .shadow(color: .black.opacity(0.45), radius: 8, y: 3)
         }
         .aspectRatio(1, contentMode: .fit)
+    }
+}
+
+/// 3-line karaoke under the artist: previous (dim) · current (bright) · next (dim),
+/// advancing with playback. A skeleton shows while fetching; everything else (no match,
+/// instrumental, offline, plain-only) renders nothing — the card stays clean.
+struct LyricsView: View {
+    @ObservedObject var media: MediaBridge
+    @ObservedObject var lyrics: LyricsService
+    var dense: Bool
+
+    var body: some View {
+        switch lyrics.state {
+        case .loading: skeleton
+        case .synced:  karaoke
+        default:       EmptyView()
+        }
+    }
+
+    private var karaoke: some View {
+        let w = lyrics.window(at: media.positionSeconds)
+        return VStack(alignment: .leading, spacing: dense ? 3 : 5) {
+            line(w?.previous, active: false)
+            line(w?.current, active: true)
+            line(w?.next, active: false)
+        }
+        .animation(.easeInOut(duration: 0.35), value: w)
+    }
+
+    private func line(_ text: String?, active: Bool) -> some View {
+        Text(text ?? " ")
+            .font(.system(size: active ? (dense ? 13 : 15) : (dense ? 10.5 : 12),
+                          weight: active ? .semibold : .regular))
+            .foregroundStyle(active ? Island.primary : Island.tertiary)
+            .lineLimit(active ? 2 : 1)        // current may wrap to show the full line
+            .truncationMode(.tail)
+            .lineSpacing(1)
+            .fixedSize(horizontal: false, vertical: true)
+            .opacity(text == nil ? 0 : (active ? 1 : 0.5))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .id(text ?? "·\(active)")
+            .transition(.opacity)
+    }
+
+    private var skeleton: some View {
+        VStack(alignment: .leading, spacing: dense ? 5 : 6) {
+            skel(0.45); skel(0.7); skel(0.35)
+        }
+        .padding(.top, dense ? 6 : 8)
+    }
+
+    private func skel(_ frac: CGFloat) -> some View {
+        GeometryReader { geo in
+            Capsule().fill(.white.opacity(0.08))
+                .frame(width: geo.size.width * frac, height: dense ? 6 : 7)
+        }
+        .frame(height: dense ? 6 : 7)
     }
 }
 
@@ -273,17 +335,30 @@ struct AmbientArt: View {
             .saturation(1.5)
             .brightness(0.06)
             .blur(radius: 55)
-            .opacity(0.6)
-            // Glow lives by the art on the left and fades out before mid-card so the
-            // rest stays black (and the text/transport stay legible).
+            .opacity(0.5)
+            // Bottom-weighted glow: a left→right fade clipped by a top↓bottom fade that
+            // keeps the TOP (rail / notch seam) clear and pools the light along the
+            // bottom + left, with only a little reaching the upper-mid.
             .mask(
                 LinearGradient(
                     stops: [
                         .init(color: .black, location: 0.0),
-                        .init(color: .black.opacity(0.6), location: 0.3),
-                        .init(color: .clear, location: 0.6),
+                        .init(color: .black.opacity(0.6), location: 0.4),
+                        .init(color: .clear, location: 0.72),
                     ],
                     startPoint: .leading, endPoint: .trailing)
+                .mask(
+                    LinearGradient(
+                        stops: [
+                            .init(color: .clear, location: 0.0),
+                            .init(color: .clear, location: 0.22),
+                            .init(color: .black.opacity(0.3), location: 0.45),
+                            .init(color: .black.opacity(0.75), location: 0.7),
+                            .init(color: .black, location: 0.92),
+                            .init(color: .clear, location: 1.0),
+                        ],
+                        startPoint: .top, endPoint: .bottom)
+                )
             )
             .allowsHitTesting(false)
     }
