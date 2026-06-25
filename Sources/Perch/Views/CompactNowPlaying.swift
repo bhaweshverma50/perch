@@ -110,21 +110,16 @@ struct HUDPill: View {
 
     var body: some View {
         HUDPillShell {
-            HStack(spacing: 8) {
+            HStack(spacing: 10) {
                 Image(systemName: speakerSymbol)
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Island.primary)
-                if let device {
-                    // Output-device TYPE (headphones / laptop / display) — the icon
-                    // alone tells you where the sound's going, no long name needed.
-                    Image(systemName: device.icon)
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(Island.secondary)
-                }
                 LevelTrack(fraction: event.muted ? 0 : CGFloat(event.level))
             }
+            // Match the now-playing row's outer padding so the glyph sits under the
+            // album art and the bar fills out to under the EQ — one aligned column.
             .frame(maxWidth: .infinity)
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 18)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(accessibilityText))
@@ -151,14 +146,15 @@ struct BrightnessPill: View {
 
     var body: some View {
         HUDPillShell {
-            HStack(spacing: 8) {
+            HStack(spacing: 10) {
                 Image(systemName: level < 0.34 ? "sun.min" : "sun.max")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Island.primary)
                 LevelTrack(fraction: CGFloat(level))
             }
+            // Same aligned column as the volume pill / now-playing row.
             .frame(maxWidth: .infinity)
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 18)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("Brightness \(Int(level * 100)) percent"))

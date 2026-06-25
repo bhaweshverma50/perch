@@ -173,13 +173,12 @@ struct IslandMetrics {
         }
         switch tab {
         case .media:
-            // Solo media hugs to 430×124; with a calendar and/or mirror column it
-            // grows to the dashboard width (mediaDashboard is the shared truth).
+            // The now-playing card: big cover + title/artist, a wide scrub, and the
+            // transport along the bottom — taller than the old compact body. With a
+            // calendar / mirror column it grows wider (and a touch taller for the rows).
             let dash = Self.mediaDashboard(screenWidth: screenWidth,
                                            wantCalendar: dashCalendar, wantMirror: dashMirror)
-            // A side column needs the taller body (a couple of event rows / the
-            // mirror tile); solo media keeps its compact 124.
-            let height: CGFloat = (dash.calendar || dash.mirror) ? 168 : 124
+            let height: CGFloat = (dash.calendar || dash.mirror) ? 188 : 180
             return clamped(CGSize(width: dash.width, height: height))
         case .shelf:
             guard shelfCount > 0 else { return clamped(CGSize(width: 430, height: 100)) }

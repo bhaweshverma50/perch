@@ -24,6 +24,11 @@ struct ExpandedIsland: View {
             .padding(.horizontal, IslandMetrics.outerPadH)
             .padding(.bottom, IslandMetrics.outerPadBottom)
         }
+        // Media-only cover glow, behind everything and filling the hull (the host's mask
+        // rounds it) so there's no inset black border around it.
+        .background {
+            if state.tab == .media { AmbientArt(media: state.media) }
+        }
         .onAppear {
             if state.tab == .media { state.media.startPolling() }
         }
@@ -72,7 +77,7 @@ struct MediaDashboard: View {
             // column joins (widths mirror IslandMetrics.dash* so nothing clips). The
             // shared slice is tight, so it runs dense (smaller art + controls).
             MediaView(media: state.media, artworkNS: artworkNS,
-                      artSize: hasColumn ? 60 : 72, dense: hasColumn)
+                      artSize: hasColumn ? 66 : 100, dense: hasColumn)
                 .frame(maxWidth: hasColumn ? IslandMetrics.dashMediaWidth : .infinity)
 
             if dash.calendar {
@@ -143,14 +148,12 @@ struct RailRow: View {
     @EnvironmentObject var state: IslandState
 
     var body: some View {
-        let tabs = state.railTabs
-        let split = (tabs.count + 1) / 2
+        // Tabs grouped at the left edge, utilities (battery + gear) at the right —
+        // the notch sits in the flexible gap between them.
         HStack(spacing: 0) {
-            railIcons(Array(tabs.prefix(split)))
-                .frame(maxWidth: .infinity, alignment: .trailing)
-            Color.clear.frame(width: geometry.contentDeadZoneWidth, height: 1)   // ← hardware notch
-            railIcons(Array(tabs.suffix(from: split)))
-                .frame(maxWidth: .infinity, alignment: .leading)
+            railIcons(state.railTabs)
+            Spacer(minLength: geometry.contentDeadZoneWidth)
+            utilities
         }
         .padding(.horizontal, IslandMetrics.outerPadH)
     }
@@ -162,6 +165,62 @@ struct RailRow: View {
                     state.selectTab(tab)
                 }
             }
+        }
+    }
+
+    @ViewBuilder private var utilities: some View {
+        HStack(spacing: 10) {
+            if state.settings.batteryIndicator {
+                BatteryRailItem(power: state.power, showPercent: state.settings.batteryPercentage)
+            }
+            if state.settings.showSettingsIconInNotch {
+                Button { state.openSettings?() } label: {
+                    Image(systemName: "gearshape")
+                        .font(.system(size: 14, weight: .semibold))
+                        .frame(width: 26, height: 26)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(IslandIconStyle())
+                .foregroundStyle(.white.opacity(0.55))
+                .help("Settings")
+                .accessibilityLabel(Text("Open Settings"))
+            }
+        }
+    }
+}
+
+/// Persistent battery pill for the rail: a level-filled battery glyph + optional %.
+/// Reads the live level from `PowerMonitor`; hidden entirely on batteryless Macs.
+struct BatteryRailItem: View {
+    @ObservedObject var power: PowerMonitor
+    var showPercent: Bool
+
+    var body: some View {
+        if let b = power.battery {
+            HStack(spacing: 4) {
+                Image(systemName: symbol(for: b))
+                    .font(.system(size: 14, weight: .regular))
+                    .foregroundStyle(b.charging ? Island.charge
+                                     : (b.percent <= 10 ? Island.record : .white.opacity(0.7)))
+                if showPercent {
+                    Text("\(b.percent)%")
+                        .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(.white.opacity(0.85))
+                }
+            }
+            .help("\(b.percent)% \(b.charging ? "(charging)" : "")")
+        }
+    }
+
+    /// SF Symbol battery glyph nearest the level, with the bolt overlay while charging.
+    private func symbol(for b: BatteryLevel) -> String {
+        if b.charging { return "battery.100percent.bolt" }
+        switch b.percent {
+        case ...12: return "battery.0percent"
+        case ...37: return "battery.25percent"
+        case ...62: return "battery.50percent"
+        case ...87: return "battery.75percent"
+        default: return "battery.100percent"
         }
     }
 }

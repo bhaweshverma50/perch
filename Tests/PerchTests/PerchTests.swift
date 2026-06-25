@@ -64,7 +64,7 @@ final class IslandMetricsTests: XCTestCase {
     func testExpandedHullsAreContentHugging() {
         // No more fixed 580×230 — every module declares its own hull (heights vary;
         // widths share the rail floor unless content pushes wider).
-        XCTAssertEqual(m.hullSize(phase: .expanded, tab: .media), CGSize(width: 430, height: 124))
+        XCTAssertEqual(m.hullSize(phase: .expanded, tab: .media), CGSize(width: 430, height: 180))
         XCTAssertEqual(m.hullSize(phase: .expanded, tab: .shelf, shelfCount: 0), CGSize(width: 430, height: 100))
         XCTAssertEqual(m.hullSize(phase: .expanded, tab: .clipboard), CGSize(width: 430, height: 236))
         XCTAssertEqual(m.hullSize(phase: .expanded, tab: .cam).height, 236)
@@ -183,7 +183,7 @@ final class IslandMetricsTests: XCTestCase {
     func testMediaDashboardGrowsWithColumnsAndStaysWithinMaxHull() {
         let wide: CGFloat = 1512   // a notched MacBook
         // No side columns → the solo media hull, byte-for-byte unchanged.
-        XCTAssertEqual(m.hullSize(phase: .expanded, tab: .media), CGSize(width: 430, height: 124))
+        XCTAssertEqual(m.hullSize(phase: .expanded, tab: .media), CGSize(width: 430, height: 180))
 
         let mirrorOnly = m.hullSize(phase: .expanded, tab: .media, dashMirror: true, screenWidth: wide)
         let calOnly = m.hullSize(phase: .expanded, tab: .media, dashCalendar: true, screenWidth: wide)

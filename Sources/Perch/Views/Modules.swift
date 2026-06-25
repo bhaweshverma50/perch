@@ -89,38 +89,158 @@ struct ShelfItem: View {
 struct MediaView: View {
     @ObservedObject var media: MediaBridge
     var artworkNS: Namespace.ID
-    /// Solo media gets the big 72pt art; the dashboard slice runs dense (smaller art
-    /// + tighter controls) so the title isn't squeezed into a truncated stub.
-    var artSize: CGFloat = 72
+    /// Solo media gets a big cover; the dashboard slice runs dense (smaller everything)
+    /// so it still fits beside the calendar / mirror columns.
+    var artSize: CGFloat = 100
     var dense: Bool = false
+    /// Optimistic local "liked" hint (synced to Music via AppleScript; a visual-only
+    /// hint for Spotify, which exposes no like API). Resets each track.
+    @State private var liked = false
 
     var body: some View {
-        HStack(spacing: dense ? 10 : 14) {
-            ArtworkThumb(image: media.artwork, size: artSize, corner: 8)
+        HStack(spacing: dense ? 12 : 18) {
+            ArtworkThumb(image: media.artwork, size: artSize, corner: dense ? 8 : 12)
                 .matchedGeometryEffect(id: "media.art", in: artworkNS)
-            VStack(alignment: .leading, spacing: dense ? 3 : 5) {
+                // Source badge (Spotify / Music / browser app icon) on the art corner.
+                .overlay(alignment: .bottomTrailing) {
+                    SourceBadge(bundleID: media.sourceBundleID).padding(4)
+                }
+                .shadow(color: .black.opacity(0.45), radius: 8, y: 3)
+
+            VStack(alignment: .leading, spacing: 0) {
                 Text(media.trackTitle)
-                    .font(Island.title())
+                    .font(.system(size: dense ? 14 : 17, weight: .bold))
                     .lineLimit(1)
                 Text(media.trackArtist)
-                    .font(Island.caption)
+                    .font(.system(size: dense ? 11 : 13, weight: .medium))
                     .foregroundStyle(Island.accent)
                     .lineLimit(1)
+                    .padding(.top, 2)
+                // Room for a lyric line lands here later; the spacer holds it open and
+                // pushes the controls to the bottom.
+                Spacer(minLength: 8)
                 ScrubBar(media: media)
+                MediaTransport(media: media, liked: $liked, dense: dense)
+                    .padding(.top, dense ? 7 : 11)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            HStack(spacing: dense ? 10 : 14) {
-                TransportButton(icon: "backward.fill", size: dense ? 12 : 14,
-                                label: "Previous track") { media.previousTrack() }
-                TransportButton(icon: media.isPlaying ? "pause.fill" : "play.fill",
-                                size: dense ? 16 : 20,
-                                label: media.isPlaying ? "Pause" : "Play") { media.playPause() }
-                TransportButton(icon: "forward.fill", size: dense ? 12 : 14,
-                                label: "Next track") { media.nextTrack() }
-            }
         }
         .foregroundStyle(.white)
-        .padding(.horizontal, 4)
+        .padding(dense ? 8 : 14)
+        .onChange(of: media.trackTitle) { _, _ in liked = false }
+    }
+}
+
+/// Now-playing transport, bottom row: shuffle · prev · play/pause · next · like, spread
+/// full width with the play button largest. Shuffle + like are best-effort (Spotify
+/// honors only play/pause/skip; the rest route through AppleScript where supported).
+struct MediaTransport: View {
+    @ObservedObject var media: MediaBridge
+    @Binding var liked: Bool
+    var dense: Bool
+
+    var body: some View {
+        HStack(spacing: 0) {
+            icon("shuffle", size: dense ? 11 : 13) { media.toggleShuffle() }
+            Spacer(minLength: 6)
+            icon("backward.fill", size: dense ? 13 : 16) { media.previousTrack() }
+            Spacer(minLength: 6)
+            icon(media.isPlaying ? "pause.fill" : "play.fill", size: dense ? 17 : 22) { media.playPause() }
+            Spacer(minLength: 6)
+            icon("forward.fill", size: dense ? 13 : 16) { media.nextTrack() }
+            Spacer(minLength: 6)
+            icon(liked ? "heart.fill" : "heart", size: dense ? 11 : 13,
+                 tint: liked ? Island.accent : .white.opacity(0.8)) {
+                liked.toggle(); media.toggleLike()
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func icon(_ name: String, size: CGFloat,
+                      tint: Color = .white.opacity(0.9),
+                      action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: name)
+                .font(.system(size: size, weight: .semibold))
+                .foregroundStyle(tint)
+                .frame(width: size + 12, height: size + 12)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(IslandIconStyle())
+    }
+}
+
+/// Cover-derived ambient glow: a heavily blurred copy of the album art that ORIGINATES
+/// at the cover (left) and fades to black across the card — subtle, not a full wash.
+/// Observes the bridge so it re-blooms on track change, crossfading to the new colors.
+/// Non-interactive; the host clips it to the hull.
+struct AmbientArt: View {
+    @ObservedObject var media: MediaBridge
+
+    var body: some View {
+        ZStack {
+            if let image = media.artwork {
+                glow(image)
+                    // New track → new identity → the old glow crossfades into the new.
+                    .id(media.trackTitle)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.55), value: media.trackTitle)
+    }
+
+    private func glow(_ image: NSImage) -> some View {
+        Image(nsImage: image)
+            .resizable()
+            .aspectRatio(contentMode: .fill)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // Saturate + lift so even a dark cover shows some color in the glow.
+            .saturation(1.5)
+            .brightness(0.06)
+            .blur(radius: 55)
+            .opacity(0.6)
+            // Glow lives by the art on the left and fades out before mid-card so the
+            // rest stays black (and the text/transport stay legible).
+            .mask(
+                LinearGradient(
+                    stops: [
+                        .init(color: .black, location: 0.0),
+                        .init(color: .black.opacity(0.6), location: 0.3),
+                        .init(color: .clear, location: 0.6),
+                    ],
+                    startPoint: .leading, endPoint: .trailing)
+            )
+            .allowsHitTesting(false)
+    }
+}
+
+/// Small rounded badge of the source app's icon (Spotify / Music / a browser), shown
+/// on the album-art corner. The icon is resolved once per bundle id via NSWorkspace and
+/// held in state; nothing renders until it resolves (or if there's no source).
+struct SourceBadge: View {
+    let bundleID: String?
+    @State private var icon: NSImage?
+
+    var body: some View {
+        Group {
+            if let icon {
+                Image(nsImage: icon)
+                    .resizable()
+                    .frame(width: 15, height: 15)
+                    .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                    .shadow(color: .black.opacity(0.5), radius: 1.5, y: 0.5)
+            }
+        }
+        .task(id: bundleID) {
+            icon = bundleID.flatMap(Self.appIcon(for:))
+        }
+    }
+
+    private static func appIcon(for bundleID: String) -> NSImage? {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
+        else { return nil }
+        return NSWorkspace.shared.icon(forFile: url.path)
     }
 }
 

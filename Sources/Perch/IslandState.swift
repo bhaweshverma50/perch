@@ -11,11 +11,11 @@ enum IslandTab: String, CaseIterable, Identifiable {
     /// inside Today as a session row. Rail membership comes from AppSettings.
     var icon: String {
         switch self {
-        case .shelf: return "tray.full"
-        case .media: return "play.circle"
-        case .clipboard: return "doc.on.clipboard"
+        case .shelf: return "tray.fill"
+        case .media: return "house.fill"           // the media tab IS the home dashboard
+        case .clipboard: return "doc.on.clipboard.fill"
         case .today: return "calendar"
-        case .shortcuts: return "bolt.circle"
+        case .shortcuts: return "bolt.fill"
         case .cam: return "web.camera"
         case .bar: return "menubar.rectangle"
         }
@@ -64,8 +64,9 @@ final class IslandState: ObservableObject {
     let power = PowerMonitor()
     let avActivity = AVActivityMonitor()
 
-    /// Rail membership honors the user's module toggles.
-    var railTabs: [IslandTab] { settings.railTabs }
+    /// Rail membership honors the user's module toggles. The mirror lives in the media
+    /// dashboard now, so the `.cam` tab is dropped from the top bar.
+    var railTabs: [IslandTab] { settings.railTabs.filter { $0 != .cam } }
 
     /// Media-tab "Home" dashboard gates (resolved once so the hull math and the
     /// view compose against the same answer):
@@ -84,6 +85,9 @@ final class IslandState: ObservableObject {
 
     /// Wired by the window controller: pre-grows/shrinks the panel around animations.
     var onPhaseChange: ((IslandPhase) -> Void)?
+
+    /// Wired by the app delegate: open the Settings window (rail gear / shortcuts).
+    var openSettings: (() -> Void)?
 
     /// Wired by the window controller: the island's LIVE animated frame (SwiftUI
     /// window coords, top-left origin) — drives the click-through hit rect so it

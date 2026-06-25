@@ -12,6 +12,9 @@ final class MediaBridge: ObservableObject {
     @Published private(set) var trackArtist: String = ""
     @Published private(set) var isPlaying = false
     @Published private(set) var sourceName: String?
+    /// Bundle id of the app the now-playing came from (Spotify / Music / a browser) —
+    /// drives the small source badge on the album art.
+    @Published private(set) var sourceBundleID: String?
     @Published private(set) var artwork: NSImage?
     @Published private(set) var positionSeconds: Double = 0
     @Published private(set) var durationSeconds: Double = 0
@@ -125,6 +128,7 @@ final class MediaBridge: ObservableObject {
             durationSeconds = 0
             positionSeconds = 0
             sourceName = nil
+            sourceBundleID = nil
             return
         }
         trackTitle = snap.title.isEmpty ? "—" : snap.title
@@ -142,6 +146,7 @@ final class MediaBridge: ObservableObject {
         sourceName = nameSource.flatMap {
             NSRunningApplication.runningApplications(withBundleIdentifier: $0).first?.localizedName
         } ?? nameSource
+        sourceBundleID = nameSource
         tickPosition()
     }
 
@@ -173,6 +178,32 @@ final class MediaBridge: ObservableObject {
         run("previous track")
     }
 
+    /// Toggle shuffle on the source app via AppleScript — MediaRemote has no shuffle
+    /// send, so this runs regardless of the stream. Spotify + Music only; a no-op for
+    /// browsers and other players (and silently fails without Automation consent).
+    func toggleShuffle() {
+        switch sourceBundleID {
+        case "com.spotify.client":
+            runScript("tell application \"Spotify\" to set shuffling to not shuffling")
+        case "com.apple.Music":
+            runScript("tell application \"Music\" to set shuffle enabled to not (shuffle enabled)")
+        default: break
+        }
+    }
+
+    /// Toggle "loved" on the current track — Music only (Spotify exposes no scripting
+    /// for it). Best-effort; the heart's fill is an optimistic local hint either way.
+    func toggleLike() {
+        guard sourceBundleID == "com.apple.Music" else { return }
+        runScript("tell application \"Music\" to set loved of current track to not (loved of current track)")
+    }
+
+    /// Fire-and-forget AppleScript on a background osascript (Apple Events attribute to
+    /// Perch, covered by the existing Automation grant).
+    private func runScript(_ source: String) {
+        Task { _ = await Self.runOsascript(source) }
+    }
+
     /// Scrub: jump to a fraction (0…1) of the current track.
     func seek(toFraction fraction: Double) {
         guard durationSeconds > 0 else { return }
@@ -193,6 +224,7 @@ final class MediaBridge: ObservableObject {
         guard !streamActive else { return }   // the stream is the source of truth
         guard let player = activePlayer else {
             sourceName = nil
+            sourceBundleID = nil
             trackTitle = "Nothing playing"
             trackArtist = "Open Music or Spotify"
             isPlaying = false
@@ -201,6 +233,7 @@ final class MediaBridge: ObservableObject {
             return
         }
         sourceName = player.rawValue
+        sourceBundleID = player.bundleID
         // NB: "st" is a RESERVED AppleScript token (the ordinal suffix in 1st) —
         // a variable named st fails to compile and NSAppleScript just returns nil.
         let script = """

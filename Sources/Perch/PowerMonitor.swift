@@ -9,6 +9,12 @@ struct ChargeEvent: Equatable {
     let low: Bool
 }
 
+/// The current battery state for the persistent rail indicator (nil on desktop Macs).
+struct BatteryLevel: Equatable {
+    let percent: Int
+    let charging: Bool
+}
+
 /// Battery + charging awareness via the public, supported IOKit power-source API.
 /// Event-driven (`IOPSNotificationCreateRunLoopSource`), zero polling: plugging or
 /// unplugging the charger surfaces a transient pill under the notch; crossing the
@@ -16,6 +22,9 @@ struct ChargeEvent: Equatable {
 @MainActor
 final class PowerMonitor: ObservableObject {
     @Published private(set) var event: ChargeEvent?
+    /// Live battery level for the rail indicator — updated whenever the power source
+    /// changes (which includes level changes). nil on batteryless Macs.
+    @Published private(set) var battery: BatteryLevel?
 
     private var source: CFRunLoopSource?
     private var dismissWork: DispatchWorkItem?
@@ -35,12 +44,15 @@ final class PowerMonitor: ObservableObject {
         source = src
         CFRunLoopAddSource(CFRunLoopGetMain(), src, .commonModes)
         // Seed silently — launching plugged-in is not an event.
-        lastCharging = Self.read()?.charging
+        let now = Self.read()
+        lastCharging = now?.charging
+        battery = now.map { BatteryLevel(percent: $0.percent, charging: $0.charging) }
     }
 
     private func powerChanged() {
         guard let now = Self.read() else { return }
         defer { lastCharging = now.charging }
+        battery = BatteryLevel(percent: now.percent, charging: now.charging)
 
         if now.charging { warnedLow = false }
 
