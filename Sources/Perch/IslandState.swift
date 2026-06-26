@@ -73,12 +73,12 @@ final class IslandState: ObservableObject {
 
     /// Media-tab "Home" dashboard gates (resolved once so the hull math and the
     /// view compose against the same answer):
-    /// • calendar column — Today is an enabled module AND there's something to show;
+    /// • calendar column — the "Show calendar" setting, full stop. It is INDEPENDENT of
+    ///   the Today rail tab (you can hide the tab and still want the home calendar) and
+    ///   shows even with no events (the week strip + an empty-state line are useful).
     /// • mirror column — the mirror is enabled.
     /// Whether they actually FIT is decided downstream against the screen width.
-    var dashWantsCalendar: Bool {
-        settings.showCalendar && settings.enabledTabs.contains(.today) && !today.events.isEmpty
-    }
+    var dashWantsCalendar: Bool { settings.showCalendar }
     var dashWantsMirror: Bool { settings.mirrorEnabled }
 
     /// Wired by the window controller: is the pointer REALLY inside the island hull?
@@ -150,12 +150,6 @@ final class IslandState: ObservableObject {
         menuBar.objectWillChange
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.objectWillChange.send() }
-            .store(in: &bag)
-        today.$events.map(\.count).removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            // Animated: the calendar column appears/leaves the media dashboard as events
-            // load, so the hull width should morph smoothly, not jump.
-            .sink { [weak self] _ in withAnimation(Motion.tabMorph) { self?.objectWillChange.send() } }
             .store(in: &bag)
         clipboard.$items.map(\.isEmpty).removeDuplicates()
             .receive(on: DispatchQueue.main)
@@ -251,15 +245,13 @@ final class IslandState: ObservableObject {
         .receive(on: DispatchQueue.main)
         .sink { [weak self] in self?.today.scheduleRefresh() }
         .store(in: &bag)
-        // Events arriving (or the Show-Calendar toggle) flips `dashWantsCalendar`, which
-        // lives on IslandState — republish so the dashboard column animates in/out.
-        Publishers.Merge(
-            today.$events.map(\.isEmpty).removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
-            settings.$showCalendar.removeDuplicates().dropFirst().map { _ in () }.eraseToAnyPublisher()
-        )
-        .receive(on: DispatchQueue.main)
-        .sink { [weak self] in withAnimation(Motion.tabMorph) { self?.objectWillChange.send() } }
-        .store(in: &bag)
+        // The Show-Calendar toggle flips `dashWantsCalendar` (which lives here) — reflow
+        // the open island so the dashboard column animates in/out. (Column CONTENT
+        // updates on its own: the view observes `today` directly.)
+        settings.$showCalendar.removeDuplicates().dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in withAnimation(Motion.tabMorph) { self?.objectWillChange.send() } }
+            .store(in: &bag)
 
         // Restore the last-used tab when the user opts in; otherwise the @Published
         // default (.media) stands. Only honor a still-valid rail tab so a saved tab

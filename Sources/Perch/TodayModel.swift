@@ -36,10 +36,22 @@ struct CalendarInfo: Identifiable, Equatable {
 /// calendar column has data without the user ever opening the Today tab.
 @MainActor
 final class TodayModel: ObservableObject {
-    @Published private(set) var events: [TodayEvent] = []
+    /// Raw fetched items across the visible window (yesterday … +2 days); the displayed
+    /// `events` are derived from these for `selectedDate`, so tapping a day re-filters
+    /// without a re-fetch.
+    @Published private(set) var allEvents: [TodayEvent] = []
+    @Published private(set) var allReminders: [TodayEvent] = []
+    /// The day the column is showing — defaults to today, set by tapping the week strip.
+    @Published var selectedDate: Date
     @Published private(set) var accessDenied = false
     /// Calendars + reminder lists available to the enabled-calendars picker.
     @Published private(set) var calendars: [CalendarInfo] = []
+
+    /// Items to display: the selected day's events + reminders, filtered & sorted.
+    var events: [TodayEvent] {
+        Self.dayPlan(events: allEvents, reminders: allReminders,
+                     day: selectedDate, now: Date(), filters: currentFilters)
+    }
 
     private let store: EKEventStore
     private let settings: AppSettings
@@ -49,6 +61,7 @@ final class TodayModel: ObservableObject {
     init(store: EKEventStore = EKEventStore(), settings: AppSettings? = nil) {
         self.store = store
         self.settings = settings ?? .shared
+        self.selectedDate = Calendar.current.startOfDay(for: Date())
         // EventKit fires this when any calendar/reminder changes (incl. external edits).
         NotificationCenter.default.publisher(for: .EKEventStoreChanged)
             .debounce(for: .milliseconds(400), scheduler: DispatchQueue.main)
@@ -84,35 +97,44 @@ final class TodayModel: ObservableObject {
     /// Request access (Calendar always; Reminders only when enabled, so we don't prompt
     /// for a permission the user turned off), load the rest of today, apply the filters,
     /// and publish. Denied Calendar access flips a flag the view turns into a hint.
+    /// Select a day to show (clamped to the day's start). Cheap — re-derives `events`
+    /// from the already-fetched window, no I/O.
+    func select(_ date: Date) {
+        selectedDate = Calendar.current.startOfDay(for: date)
+    }
+
     func refresh() async {
         let calOK = await requestCalendarAccess()
-        guard calOK else { accessDenied = true; events = []; calendars = []; return }
+        guard calOK else { accessDenied = true; allEvents = []; allReminders = []; calendars = []; return }
         accessDenied = false
 
-        let now = Date()
-        let endOfDay = Calendar.current.startOfDay(for: now).addingTimeInterval(24 * 60 * 60)
-        guard endOfDay > now else { events = []; return }
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: Date())
+        let windowStart = cal.date(byAdding: .day, value: -1, to: today) ?? today
+        let windowEnd = cal.date(byAdding: .day, value: 3, to: today) ?? today
 
-        // Events: now → end of day, every calendar (calendar filtering is applied in plan).
-        let evPredicate = store.predicateForEvents(withStart: now, end: endOfDay, calendars: nil)
-        let rawEvents = store.events(matching: evPredicate).map(Self.event(from:))
+        // Events across the visible strip (yesterday … +2 days); per-day filtering and
+        // the "ended" rule are applied in `dayPlan` for `selectedDate`.
+        let evPredicate = store.predicateForEvents(withStart: windowStart, end: windowEnd, calendars: nil)
+        let fetchedEvents = store.events(matching: evPredicate).map(Self.event(from:))
 
-        // Reminders: only when enabled, and only if access is granted.
-        var rawReminders: [TodayEvent] = []
+        var fetchedReminders: [TodayEvent] = []
         if settings.remindersEnabled, await requestReminderAccess() {
-            rawReminders = await fetchReminders(endOfDay: endOfDay)
+            fetchedReminders = await fetchReminders(endOfWindow: windowEnd)
         }
 
         if Task.isCancelled { return }
+        // Keep the selection valid across a midnight rollover / first load.
+        if selectedDate < windowStart || selectedDate >= windowEnd { selectedDate = today }
+        allEvents = fetchedEvents
+        allReminders = fetchedReminders
         calendars = loadCalendars()
-        events = Self.plan(events: rawEvents, reminders: rawReminders,
-                           now: now, filters: currentFilters)
     }
 
-    private func fetchReminders(endOfDay: Date) async -> [TodayEvent] {
-        // Incomplete reminders due any time up to end of today (includes overdue).
+    private func fetchReminders(endOfWindow: Date) async -> [TodayEvent] {
+        // Incomplete reminders due any time up to the window end (includes overdue).
         let predicate = store.predicateForIncompleteReminders(
-            withDueDateStarting: nil, ending: endOfDay, calendars: nil)
+            withDueDateStarting: nil, ending: endOfWindow, calendars: nil)
         let reminders: [EKReminder] = await withCheckedContinuation { cont in
             store.fetchReminders(matching: predicate) { cont.resume(returning: $0 ?? []) }
         }
@@ -203,6 +225,38 @@ final class TodayModel: ObservableObject {
         }
         let rem = filters.remindersEnabled
             ? reminders.filter { calendarOK($0) && (!filters.hideCompletedReminders || !$0.completed) }
+            : []
+        return (ev + rem)
+            .sorted { lhs, rhs in
+                if lhs.isAllDay != rhs.isAllDay { return lhs.isAllDay }
+                if lhs.start != rhs.start { return lhs.start < rhs.start }
+                return lhs.id < rhs.id
+            }
+            .prefix(limit)
+            .map { $0 }
+    }
+
+    /// Like `plan`, but for an arbitrary `day` selected from the week strip: keep only
+    /// items occurring on `day`, and apply the "already ended → gone" rule ONLY when
+    /// `day` is today (a past/future day shows its whole agenda).
+    nonisolated static func dayPlan(events: [TodayEvent], reminders: [TodayEvent],
+                                    day: Date, now: Date, filters: Filters, limit: Int = 4) -> [TodayEvent] {
+        let cal = Calendar.current
+        let isToday = cal.isDate(day, inSameDayAs: now)
+        func onDay(_ e: TodayEvent) -> Bool {
+            if e.isAllDay { return cal.isDate(e.start, inSameDayAs: day) || (e.start <= day && e.end > day) }
+            return cal.isDate(e.start, inSameDayAs: day)
+        }
+        func calendarOK(_ e: TodayEvent) -> Bool {
+            filters.enabledCalendars.isEmpty || filters.enabledCalendars.contains(e.calendarID)
+        }
+        let ev = events.filter {
+            onDay($0) && calendarOK($0)
+                && (!filters.hideAllDayEvents || !$0.isAllDay)
+                && (!isToday || $0.isAllDay || $0.end > now)
+        }
+        let rem = filters.remindersEnabled
+            ? reminders.filter { onDay($0) && calendarOK($0) && (!filters.hideCompletedReminders || !$0.completed) }
             : []
         return (ev + rem)
             .sorted { lhs, rhs in

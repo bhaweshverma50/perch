@@ -101,6 +101,29 @@ final class TodayPlanTests: XCTestCase {
         XCTAssertEqual(TodayModel.countdown(for: rem("r", off: -600), from: now), "overdue")
         XCTAssertEqual(TodayModel.countdown(for: rem("r", off: -600, done: true), from: now), "done")
     }
+
+    // dayPlan: per-day filtering + the "ended → gone" rule applies only to today.
+    func testDayPlanKeepsOnlySelectedDay() {
+        let tomorrow = now.addingTimeInterval(86_400)
+        let out = TodayModel.dayPlan(events: [ev("today", off: 3600), ev("tmrw", off: 90_000)],
+                                     reminders: [], day: now, now: now, filters: .init())
+        XCTAssertEqual(out.map(\.id), ["today"], "events on other days are excluded")
+        let out2 = TodayModel.dayPlan(events: [ev("today", off: 3600), ev("tmrw", off: 90_000)],
+                                      reminders: [], day: tomorrow, now: now, filters: .init())
+        XCTAssertEqual(out2.map(\.id), ["tmrw"])
+    }
+
+    func testDayPlanShowsEndedEventsOnOtherDays() {
+        // An event earlier on TODAY is dropped (ended); the same offset on a SELECTED
+        // future day is kept (no ended filter off-today).
+        let tomorrow = now.addingTimeInterval(86_400)
+        let endedToday = ev("ended", off: -3600)
+        XCTAssertTrue(TodayModel.dayPlan(events: [endedToday], reminders: [],
+                                         day: now, now: now, filters: .init()).isEmpty)
+        let tmrwEvent = ev("t", off: 86_400 - 3600)   // earlier-in-day tomorrow
+        XCTAssertEqual(TodayModel.dayPlan(events: [tmrwEvent], reminders: [],
+                                          day: tomorrow, now: now, filters: .init()).map(\.id), ["t"])
+    }
 }
 
 final class TodayCountdownTests: XCTestCase {

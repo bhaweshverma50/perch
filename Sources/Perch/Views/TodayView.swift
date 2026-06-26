@@ -114,45 +114,95 @@ struct TodayView: View {
 /// Reuses `EventRow`/`TodayModel.rows` so there's one event-row implementation.
 struct CompactCalendarColumn: View {
     @ObservedObject var model: TodayModel
-    /// Captured once so the header, row layout, and countdowns share one instant.
+    /// Captured once so the header, week strip, and countdowns share one instant.
     private let now = Date()
 
-    /// The dashboard body is short — two rows read cleanly at this width.
-    private static let maxRows = 2
+    /// The body is short — three event rows read cleanly under the compact header.
+    private static let maxRows = 3
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 7) {
             header
-            if model.accessDenied {
-                caption("Enable Calendar access", symbol: "calendar.badge.exclamationmark")
-            } else {
-                let rows = Array(model.events.prefix(Self.maxRows))
-                if rows.isEmpty {
-                    caption("Nothing left today", symbol: "calendar")
-                } else {
-                    VStack(spacing: 5) {
-                        ForEach(rows) { event in
-                            EventRow(event: event, now: now)
-                        }
-                    }
-                }
-            }
+            Divider().overlay(Island.hairline)
+            content
             Spacer(minLength: 0)
         }
         .foregroundStyle(.white)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .task { await model.refresh() }
     }
 
+    /// Month + year on the left, a four-day strip (today highlighted) on the right.
     private var header: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(now.formatted(.dateTime.weekday(.wide)))
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Island.secondary)
-            Text(now.formatted(.dateTime.month(.abbreviated).day()))
-                .font(.system(size: 15, weight: .semibold, design: .rounded))
-                .foregroundStyle(Island.primary)
+        HStack(alignment: .center, spacing: 8) {
+            VStack(alignment: .leading, spacing: -1) {
+                Text(now.formatted(.dateTime.month(.abbreviated)))
+                    .font(.system(size: 17, weight: .bold))
+                Text(now.formatted(.dateTime.year()))
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Island.secondary)
+            }
+            Spacer(minLength: 2)
+            HStack(spacing: 3) {
+                ForEach(weekDays, id: \.timeIntervalSince1970) { dayCell($0) }
+            }
         }
+    }
+
+    private func dayCell(_ date: Date) -> some View {
+        let isSelected = Calendar.current.isDate(date, inSameDayAs: model.selectedDate)
+        let isToday = Calendar.current.isDateInToday(date)
+        return Button { model.select(date) } label: {
+            VStack(spacing: 2) {
+                Text(date.formatted(.dateTime.weekday(.abbreviated)))
+                    .font(.system(size: 9, weight: .medium))
+                Text(date.formatted(.dateTime.day()))
+                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+            }
+            .foregroundStyle(isSelected ? .white : (isToday ? Island.primary : Island.tertiary))
+            .frame(width: 30)
+            .padding(.vertical, 4)
+            .background {
+                if isSelected {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Island.accent)
+                } else if isToday {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(Island.accent.opacity(0.5), lineWidth: 1)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// today − 1 … today + 2, so today sits second — matching the design's "yesterday,
+    /// today, next two" glance.
+    private var weekDays: [Date] {
+        let cal = Calendar.current
+        let start = cal.startOfDay(for: now)
+        return (-1...2).compactMap { cal.date(byAdding: .day, value: $0, to: start) }
+    }
+
+    @ViewBuilder private var content: some View {
+        let isToday = Calendar.current.isDateInToday(model.selectedDate)
+        if model.accessDenied {
+            caption("Enable Calendar access", symbol: "calendar.badge.exclamationmark")
+        } else if model.events.isEmpty {
+            caption(isToday ? "Nothing left today" : "Nothing scheduled", symbol: "calendar")
+        } else {
+            VStack(spacing: 5) {
+                ForEach(model.events.prefix(Self.maxRows)) { event in
+                    CalendarEventRow(event: event, now: now,
+                                     color: color(for: event), showCountdown: isToday)
+                }
+            }
+        }
+    }
+
+    /// The event's calendar colour for the leading bar; falls back to the accent.
+    private func color(for event: TodayEvent) -> Color {
+        if let info = model.calendars.first(where: { $0.id == event.calendarID }),
+           let c = Color.hexOrNil(info.colorHex) { return c }
+        return Island.accent
     }
 
     private func caption(_ text: String, symbol: String) -> some View {
@@ -166,6 +216,47 @@ struct CompactCalendarColumn: View {
                 .lineLimit(2)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// A home-calendar event/reminder row: a calendar-coloured bar, the title with its
+/// time beneath, and the countdown — the look from the home dashboard design.
+private struct CalendarEventRow: View {
+    let event: TodayEvent
+    let now: Date
+    let color: Color
+    var showCountdown: Bool = true
+
+    var body: some View {
+        HStack(spacing: 8) {
+            RoundedRectangle(cornerRadius: 1.5).fill(color)
+                .frame(width: 3, height: 26)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(event.title)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.white.opacity(event.completed ? 0.5 : 0.95))
+                    .strikethrough(event.completed)
+                    .lineLimit(1)
+                Text(subtitle)
+                    .font(.system(size: 10))
+                    .foregroundStyle(Island.tertiary)
+            }
+            Spacer(minLength: 4)
+            // Live countdown only makes sense for today; other days show just the time
+            // (already in the subtitle).
+            if showCountdown {
+                Text(TodayModel.countdown(for: event, from: now))
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(color)
+                    .fixedSize()
+            }
+        }
+    }
+
+    private var subtitle: String {
+        if event.kind == .reminder { return event.completed ? "done" : "reminder" }
+        if event.isAllDay { return "all-day" }
+        return event.start.formatted(date: .omitted, time: .shortened)
     }
 }
 

@@ -188,6 +188,16 @@ private struct SidebarRow: View {
 private struct GeneralPanel: View {
     @ObservedObject var settings: AppSettings
 
+    /// Toggle a tab's rail membership (`enabledTabs`).
+    private func tabBinding(_ tab: IslandTab) -> Binding<Bool> {
+        Binding(
+            get: { settings.enabledTabs.contains(tab) },
+            set: { on in
+                if on { settings.enabledTabs.insert(tab) } else { settings.enabledTabs.remove(tab) }
+            }
+        )
+    }
+
     var body: some View {
         SettingsGroup("System") {
             ToggleRow("Show menu bar icon", isOn: $settings.showMenuBarIcon)
@@ -240,6 +250,14 @@ private struct GeneralPanel: View {
             SliderRow("Hover delay", value: $settings.hoverDwell, in: 0...0.4) { String(format: "%.2fs", $0) }
             ToggleRow("Enable haptic feedback", isOn: $settings.hapticsEnabled)
             ToggleRow("Remember last tab", isOn: $settings.rememberLastTab)
+        }
+
+        SettingsGroup("Tabs") {
+            // Media is the home tab and always present; the rest are opt-in rail icons.
+            ToggleRow("Shelf", isOn: tabBinding(.shelf))
+            ToggleRow("Clipboard", isOn: tabBinding(.clipboard))
+            ToggleRow("Calendar", isOn: tabBinding(.today))
+            ToggleRow("Shortcuts", isOn: tabBinding(.shortcuts))
         }
 
         VStack(alignment: .leading, spacing: 8) {
@@ -388,34 +406,36 @@ private struct CalendarCheckRow: View {
     let title: String
     let color: Color
     let isOn: Bool
-    var soon: Bool = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            SettingsRow(title, soon: soon) { EmptyView() }
-                .overlay(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        .fill(isOn ? color : Color.clear)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                .strokeBorder(isOn ? color : Island.tertiary, lineWidth: 1.5)
-                        )
-                        .frame(width: 18, height: 18)
-                        .overlay {
-                            if isOn {
-                                Image(systemName: "checkmark")
-                                    .font(.system(size: 10, weight: .bold))
-                                    .foregroundStyle(.white)
-                            }
+            HStack(spacing: 12) {
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .fill(isOn ? color : Color.clear)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .strokeBorder(isOn ? color : Island.tertiary, lineWidth: 1.5)
+                    )
+                    .frame(width: 18, height: 18)
+                    .overlay {
+                        if isOn {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundStyle(.white)
                         }
-                        .padding(.leading, 14)
-                }
+                    }
+                Text(title)
+                    .font(.system(size: 13))
+                    .foregroundStyle(Island.primary)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: 46)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .opacity(soon ? 0.45 : 1)
-        .disabled(soon)
-        .allowsHitTesting(!soon)
     }
 }
 
