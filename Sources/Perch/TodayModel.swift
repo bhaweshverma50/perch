@@ -48,9 +48,10 @@ final class TodayModel: ObservableObject {
     @Published private(set) var calendars: [CalendarInfo] = []
 
     /// Items to display: the selected day's events + reminders, filtered & sorted.
+    /// A generous cap; each view prefixes to what it can show (home 3, tab 5).
     var events: [TodayEvent] {
         Self.dayPlan(events: allEvents, reminders: allReminders,
-                     day: selectedDate, now: Date(), filters: currentFilters)
+                     day: selectedDate, now: Date(), filters: currentFilters, limit: 8)
     }
 
     private let store: EKEventStore
@@ -111,7 +112,9 @@ final class TodayModel: ObservableObject {
         let cal = Calendar.current
         let today = cal.startOfDay(for: Date())
         let windowStart = cal.date(byAdding: .day, value: -1, to: today) ?? today
-        let windowEnd = cal.date(byAdding: .day, value: 3, to: today) ?? today
+        // A week+ ahead so both the home strip (yesterday…+2) and the tab strip
+        // (today…+6) have data, with buffer for drill-down.
+        let windowEnd = cal.date(byAdding: .day, value: 9, to: today) ?? today
 
         // Events across the visible strip (yesterday … +2 days); per-day filtering and
         // the "ended" rule are applied in `dayPlan` for `selectedDate`.

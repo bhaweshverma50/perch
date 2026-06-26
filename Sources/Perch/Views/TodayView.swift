@@ -1,18 +1,18 @@
 import SwiftUI
 
-// MARK: - Today — calendar peek with a merged Focus (pomodoro) row
+// MARK: - Today tab — a colourful calendar with a merged Focus row
 //
-// Focus is no longer its own tab (design §4): a timer is event-driven, not a
-// browsing destination, so it rides the top of Today as a compact live-activity
-// row. Below it: the rest of today's events, four at most. The body is intentionally
-// short and content-hugging (~116pt) — Today is a glance, not a calendar app.
+// The Today tab is the full calendar view: a slim Focus (pomodoro) row, then a
+// month label + a tappable 7-day strip, then the selected day's agenda rendered with
+// per-calendar colour bars. Tapping a day drills into its events. The compact home
+// dashboard reuses the same strip/row, just narrower and fewer days.
 
 struct TodayView: View {
     @ObservedObject var model: TodayModel
     @ObservedObject var pomodoro: PomodoroModel
 
-    /// `now` is captured once per render so the row layout and every countdown pill
-    /// agree on the same instant (avoids a row vanishing between two `Date()` reads).
+    /// `now` is captured once per render so the strip, rows, and countdowns agree on
+    /// one instant (avoids a row vanishing between two `Date()` reads).
     private let now = Date()
 
     init(model: TodayModel, pomodoro: PomodoroModel) {
@@ -23,8 +23,10 @@ struct TodayView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             focusRow
-            Divider().overlay(Color.white.opacity(0.06))
+            Divider().overlay(Island.hairline)
+            calendarHeader
             eventList
+            Spacer(minLength: 0)
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 4)
@@ -36,8 +38,6 @@ struct TodayView: View {
 
     private var focusRow: some View {
         HStack(spacing: 10) {
-            // 18pt orange progress ring — the same visual language as PomodoroView,
-            // shrunk to a status-glyph size so Focus reads as a live activity, not a tab.
             ZStack {
                 Circle().stroke(.white.opacity(0.12), lineWidth: 2.5)
                 Circle()
@@ -61,29 +61,45 @@ struct TodayView: View {
         }
     }
 
-    // MARK: Event list / empty / denied
+    // MARK: Calendar header + agenda
 
-    @ViewBuilder
-    private var eventList: some View {
+    private var calendarHeader: some View {
+        HStack(alignment: .center, spacing: 12) {
+            CalendarMonthLabel(date: model.selectedDate)
+            CalendarWeekStrip(model: model, days: weekDays, cellWidth: 34)
+            Spacer(minLength: 0)
+        }
+    }
+
+    /// The full week ahead — today … +6 — all inside the fetch window.
+    private var weekDays: [Date] {
+        let cal = Calendar.current
+        let start = cal.startOfDay(for: now)
+        return (0..<7).compactMap { cal.date(byAdding: .day, value: $0, to: start) }
+    }
+
+    @ViewBuilder private var eventList: some View {
+        let isToday = Calendar.current.isDateInToday(model.selectedDate)
         if model.accessDenied {
             deniedState
         } else if model.events.isEmpty {
-            emptyState
+            emptyState(isToday ? "Nothing left today" : "Nothing scheduled")
         } else {
-            VStack(spacing: 5) {
-                ForEach(model.events) { event in
-                    EventRow(event: event, now: now)
+            VStack(spacing: 6) {
+                ForEach(model.events.prefix(5)) { event in
+                    CalendarEventRow(event: event, now: now,
+                                     color: calendarColor(for: event, in: model), showCountdown: isToday)
                 }
             }
         }
     }
 
-    private var emptyState: some View {
+    private func emptyState(_ text: String) -> some View {
         HStack(spacing: 6) {
             Image(systemName: "calendar")
                 .font(.system(size: 13))
                 .foregroundStyle(Island.tertiary)
-            Text("Nothing left today")
+            Text(text)
                 .font(Island.body)
                 .foregroundStyle(Island.secondary)
             Spacer()
@@ -106,45 +122,32 @@ struct TodayView: View {
     }
 }
 
-// MARK: - Compact calendar column (media-tab "Home" dashboard)
+// MARK: - Shared calendar pieces
 
-/// A narrow, glanceable calendar column for the media tab's dashboard: a weekday +
-/// date header, then the next couple of events. NOT the full Today module — the
-/// dashboard calendar is a peek, so it drops the Focus row and shows fewer rows.
-/// Reuses `EventRow`/`TodayModel.rows` so there's one event-row implementation.
-struct CompactCalendarColumn: View {
+/// Month + year stacked — the calendar header's left side.
+struct CalendarMonthLabel: View {
+    let date: Date
+    var body: some View {
+        VStack(alignment: .leading, spacing: -1) {
+            Text(date.formatted(.dateTime.month(.abbreviated)))
+                .font(.system(size: 17, weight: .bold))
+            Text(date.formatted(.dateTime.year()))
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Island.secondary)
+        }
+    }
+}
+
+/// A row of tappable day cells. The selected day fills with the accent; today is
+/// outlined when it isn't the selection. Tapping selects the day (drill-down).
+struct CalendarWeekStrip: View {
     @ObservedObject var model: TodayModel
-    /// Captured once so the header, week strip, and countdowns share one instant.
-    private let now = Date()
-
-    /// The body is short — three event rows read cleanly under the compact header.
-    private static let maxRows = 3
+    let days: [Date]
+    var cellWidth: CGFloat = 30
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            header
-            Divider().overlay(Island.hairline)
-            content
-            Spacer(minLength: 0)
-        }
-        .foregroundStyle(.white)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    }
-
-    /// Month + year on the left, a four-day strip (today highlighted) on the right.
-    private var header: some View {
-        HStack(alignment: .center, spacing: 8) {
-            VStack(alignment: .leading, spacing: -1) {
-                Text(now.formatted(.dateTime.month(.abbreviated)))
-                    .font(.system(size: 17, weight: .bold))
-                Text(now.formatted(.dateTime.year()))
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Island.secondary)
-            }
-            Spacer(minLength: 2)
-            HStack(spacing: 3) {
-                ForEach(weekDays, id: \.timeIntervalSince1970) { dayCell($0) }
-            }
+        HStack(spacing: 3) {
+            ForEach(days, id: \.timeIntervalSince1970) { dayCell($0) }
         }
     }
 
@@ -159,7 +162,7 @@ struct CompactCalendarColumn: View {
                     .font(.system(size: 13, weight: .semibold, design: .rounded))
             }
             .foregroundStyle(isSelected ? .white : (isToday ? Island.primary : Island.tertiary))
-            .frame(width: 30)
+            .frame(width: cellWidth)
             .padding(.vertical, 4)
             .background {
                 if isSelected {
@@ -173,9 +176,46 @@ struct CompactCalendarColumn: View {
         }
         .buttonStyle(.plain)
     }
+}
 
-    /// today − 1 … today + 2, so today sits second — matching the design's "yesterday,
-    /// today, next two" glance.
+/// The event's calendar colour for the leading bar; falls back to the accent.
+@MainActor private func calendarColor(for event: TodayEvent, in model: TodayModel) -> Color {
+    if let info = model.calendars.first(where: { $0.id == event.calendarID }),
+       let c = Color.hexOrNil(info.colorHex) { return c }
+    return Island.accent
+}
+
+// MARK: - Compact calendar column (media-tab "Home" dashboard)
+
+/// The narrow, glanceable calendar for the media-tab dashboard: month label + a
+/// four-day strip + the selected day's first few events. Reuses the shared strip/row.
+struct CompactCalendarColumn: View {
+    @ObservedObject var model: TodayModel
+    private let now = Date()
+
+    private static let maxRows = 3
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            header
+            Divider().overlay(Island.hairline)
+            content
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(.white)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private var header: some View {
+        HStack(alignment: .center, spacing: 8) {
+            CalendarMonthLabel(date: model.selectedDate)
+            Spacer(minLength: 2)
+            CalendarWeekStrip(model: model, days: weekDays)
+        }
+    }
+
+    /// today − 1 … today + 2, so today sits second — a tight "yesterday, today, next
+    /// two" glance for the narrow column.
     private var weekDays: [Date] {
         let cal = Calendar.current
         let start = cal.startOfDay(for: now)
@@ -192,17 +232,10 @@ struct CompactCalendarColumn: View {
             VStack(spacing: 5) {
                 ForEach(model.events.prefix(Self.maxRows)) { event in
                     CalendarEventRow(event: event, now: now,
-                                     color: color(for: event), showCountdown: isToday)
+                                     color: calendarColor(for: event, in: model), showCountdown: isToday)
                 }
             }
         }
-    }
-
-    /// The event's calendar colour for the leading bar; falls back to the accent.
-    private func color(for event: TodayEvent) -> Color {
-        if let info = model.calendars.first(where: { $0.id == event.calendarID }),
-           let c = Color.hexOrNil(info.colorHex) { return c }
-        return Island.accent
     }
 
     private func caption(_ text: String, symbol: String) -> some View {
@@ -219,8 +252,8 @@ struct CompactCalendarColumn: View {
     }
 }
 
-/// A home-calendar event/reminder row: a calendar-coloured bar, the title with its
-/// time beneath, and the countdown — the look from the home dashboard design.
+/// A calendar event/reminder row: a calendar-coloured bar, the title with its time
+/// beneath, and (for today) the live countdown.
 private struct CalendarEventRow: View {
     let event: TodayEvent
     let now: Date
@@ -236,14 +269,12 @@ private struct CalendarEventRow: View {
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.white.opacity(event.completed ? 0.5 : 0.95))
                     .strikethrough(event.completed)
-                    .lineLimit(1)
+                    .lineLimit(AppSettings.shared.alwaysShowFullEventTitles ? 2 : 1)
                 Text(subtitle)
                     .font(.system(size: 10))
                     .foregroundStyle(Island.tertiary)
             }
             Spacer(minLength: 4)
-            // Live countdown only makes sense for today; other days show just the time
-            // (already in the subtitle).
             if showCountdown {
                 Text(TodayModel.countdown(for: event, from: now))
                     .font(.system(size: 9, weight: .semibold))
@@ -260,8 +291,7 @@ private struct CalendarEventRow: View {
     }
 }
 
-/// Focus controls in the island's own chip language — native Aqua `.bordered`
-/// buttons clashed with every other control in the hull.
+/// Focus controls in the island's own chip language.
 private struct FocusChip: View {
     let title: String
     let accent: Bool
@@ -276,55 +306,5 @@ private struct FocusChip: View {
                 .padding(.vertical, 4)
         }
         .buttonStyle(IslandChipStyle(shape: AnyShape(Capsule())))
-    }
-}
-
-/// One event line: time column · title · countdown pill. Heights are content-hugging
-/// so four rows stack inside the ~116pt body.
-private struct EventRow: View {
-    let event: TodayEvent
-    let now: Date
-
-    var body: some View {
-        HStack(spacing: 8) {
-            leading
-                .frame(width: 50, alignment: .leading)
-
-            Text(event.title)
-                .font(.system(size: 12))
-                .foregroundStyle(.white.opacity(event.completed ? 0.5 : 0.95))
-                .strikethrough(event.completed)
-                .lineLimit(AppSettings.shared.alwaysShowFullEventTitles ? 2 : 1)
-
-            Spacer(minLength: 4)
-
-            Text(TodayModel.countdown(for: event, from: now))
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.85))
-                .padding(.horizontal, 7)
-                .padding(.vertical, 2)
-                .background(.white.opacity(0.07), in: Capsule())
-                .fixedSize()
-        }
-    }
-
-    /// Reminders lead with a completion circle; events lead with their start time.
-    @ViewBuilder private var leading: some View {
-        if event.kind == .reminder {
-            Image(systemName: event.completed ? "largecircle.fill.circle" : "circle")
-                .font(.system(size: 12))
-                .foregroundStyle(event.completed ? Island.accent : .white.opacity(0.45))
-        } else {
-            Text(timeLabel)
-                .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(.white.opacity(0.40))
-        }
-    }
-
-    /// Locale-aware time for timed events (12h/24h follows the user's setting),
-    /// or "all-day" for the floaters.
-    private var timeLabel: String {
-        guard !event.isAllDay else { return "all-day" }
-        return event.start.formatted(date: .omitted, time: .shortened)
     }
 }
