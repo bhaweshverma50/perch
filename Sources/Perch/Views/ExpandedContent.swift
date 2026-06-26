@@ -117,6 +117,10 @@ private struct MirrorColumn: View {
     @State private var live = false
 
     var body: some View {
+        // Fill the column edge-to-edge, exactly like the media card and calendar fill
+        // theirs — so the spacing around the tile is the SAME uniform column chrome
+        // (divider gap on one side, outer pad on the other), never a special-case
+        // centering gap. The MirrorClip rounds it to the chosen shape.
         Group {
             if live {
                 CamView()
@@ -125,9 +129,6 @@ private struct MirrorColumn: View {
                     .buttonStyle(.plain)
             }
         }
-        // A centered square so the tile has even margins on all sides instead of
-        // stretching to fill the taller column.
-        .aspectRatio(1, contentMode: .fit)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onChange(of: state.phase) { _, phase in
             if phase != .expanded { live = false }

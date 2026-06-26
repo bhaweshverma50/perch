@@ -341,10 +341,10 @@ private struct CalendarPanel: View {
     var body: some View {
         SettingsGroup("Events") {
             ToggleRow("Show calendar", isOn: $settings.showCalendar)
-            ToggleRow("Hide completed reminders", soon: true, isOn: $settings.hideCompletedReminders)
-            ToggleRow("Hide all-day events", soon: true, isOn: $settings.hideAllDayEvents)
+            ToggleRow("Hide completed reminders", isOn: $settings.hideCompletedReminders)
+            ToggleRow("Hide all-day events", isOn: $settings.hideAllDayEvents)
             ToggleRow("Auto-scroll to next event", soon: true, isOn: $settings.autoScrollToNextEvent)
-            ToggleRow("Always show full event titles", soon: true, isOn: $settings.alwaysShowFullEventTitles)
+            ToggleRow("Always show full event titles", isOn: $settings.alwaysShowFullEventTitles)
         }
 
         SettingsGroup("Calendars") {
@@ -356,8 +356,7 @@ private struct CalendarPanel: View {
                     CalendarCheckRow(
                         title: cal.title,
                         color: cal.cgColor.flatMap { Color(cgColor: $0) } ?? Island.accent,
-                        isOn: settings.enabledCalendars.contains(cal.calendarIdentifier),
-                        soon: true
+                        isOn: settings.enabledCalendars.contains(cal.calendarIdentifier)
                     ) {
                         if settings.enabledCalendars.contains(cal.calendarIdentifier) {
                             settings.enabledCalendars.remove(cal.calendarIdentifier)
@@ -378,7 +377,7 @@ private struct CalendarPanel: View {
         }
 
         SettingsGroup("Reminders") {
-            ToggleRow("Reminders", soon: true, isOn: $settings.remindersEnabled)
+            ToggleRow("Reminders", isOn: $settings.remindersEnabled)
         }
     }
 }

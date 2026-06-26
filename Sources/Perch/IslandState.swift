@@ -234,6 +234,33 @@ final class IslandState: ObservableObject {
             }
             .store(in: &bag)
 
+        // Keep the calendar fresh WITHOUT needing the Today tab opened — the home
+        // dashboard column reads `today.events`, so pull now, on a timer, and whenever
+        // a calendar filter changes. (This is why the column was invisible before: the
+        // only fetch lived in the Today tab's .task.)
+        today.scheduleRefresh()
+        Timer.publish(every: 90, on: .main, in: .common).autoconnect()
+            .sink { [weak self] _ in self?.today.scheduleRefresh() }
+            .store(in: &bag)
+        Publishers.MergeMany(
+            settings.$enabledCalendars.map { _ in () }.eraseToAnyPublisher(),
+            settings.$hideAllDayEvents.map { _ in () }.eraseToAnyPublisher(),
+            settings.$remindersEnabled.map { _ in () }.eraseToAnyPublisher(),
+            settings.$hideCompletedReminders.map { _ in () }.eraseToAnyPublisher()
+        )
+        .receive(on: DispatchQueue.main)
+        .sink { [weak self] in self?.today.scheduleRefresh() }
+        .store(in: &bag)
+        // Events arriving (or the Show-Calendar toggle) flips `dashWantsCalendar`, which
+        // lives on IslandState — republish so the dashboard column animates in/out.
+        Publishers.Merge(
+            today.$events.map(\.isEmpty).removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            settings.$showCalendar.removeDuplicates().dropFirst().map { _ in () }.eraseToAnyPublisher()
+        )
+        .receive(on: DispatchQueue.main)
+        .sink { [weak self] in withAnimation(Motion.tabMorph) { self?.objectWillChange.send() } }
+        .store(in: &bag)
+
         // Restore the last-used tab when the user opts in; otherwise the @Published
         // default (.media) stands. Only honor a still-valid rail tab so a saved tab
         // from a now-disabled module doesn't strand us off-rail.

@@ -71,7 +71,7 @@ struct TodayView: View {
             emptyState
         } else {
             VStack(spacing: 5) {
-                ForEach(TodayModel.rows(for: model.events, now: now)) { event in
+                ForEach(model.events) { event in
                     EventRow(event: event, now: now)
                 }
             }
@@ -126,7 +126,7 @@ struct CompactCalendarColumn: View {
             if model.accessDenied {
                 caption("Enable Calendar access", symbol: "calendar.badge.exclamationmark")
             } else {
-                let rows = Array(TodayModel.rows(for: model.events, now: now).prefix(Self.maxRows))
+                let rows = Array(model.events.prefix(Self.maxRows))
                 if rows.isEmpty {
                     caption("Nothing left today", symbol: "calendar")
                 } else {
@@ -196,15 +196,14 @@ private struct EventRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Text(timeLabel)
-                .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(.white.opacity(0.40))
+            leading
                 .frame(width: 50, alignment: .leading)
 
             Text(event.title)
                 .font(.system(size: 12))
-                .foregroundStyle(.white.opacity(0.95))
-                .lineLimit(1)
+                .foregroundStyle(.white.opacity(event.completed ? 0.5 : 0.95))
+                .strikethrough(event.completed)
+                .lineLimit(AppSettings.shared.alwaysShowFullEventTitles ? 2 : 1)
 
             Spacer(minLength: 4)
 
@@ -214,6 +213,20 @@ private struct EventRow: View {
                 .padding(.horizontal, 7)
                 .padding(.vertical, 2)
                 .background(.white.opacity(0.07), in: Capsule())
+                .fixedSize()
+        }
+    }
+
+    /// Reminders lead with a completion circle; events lead with their start time.
+    @ViewBuilder private var leading: some View {
+        if event.kind == .reminder {
+            Image(systemName: event.completed ? "largecircle.fill.circle" : "circle")
+                .font(.system(size: 12))
+                .foregroundStyle(event.completed ? Island.accent : .white.opacity(0.45))
+        } else {
+            Text(timeLabel)
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.40))
         }
     }
 
