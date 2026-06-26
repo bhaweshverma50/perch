@@ -10,7 +10,7 @@ import Foundation
 enum AppVersion {
     /// Tracks `CFBundleShortVersionString` in `Sources/Perch/Resources/Info.plist`.
     /// Bump both together on a release.
-    static let fallback = "0.3.0"
+    static let fallback = "0.4.0"
 
     /// The marketing version. Bundle when packaged as an `.app`, constant otherwise.
     static var current: String {
