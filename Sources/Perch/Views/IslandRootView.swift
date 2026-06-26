@@ -37,6 +37,7 @@ struct IslandRootView: View {
                          todayCount: state.today.events.count,
                          clipsEmpty: state.clipboard.items.isEmpty,
                          dashCalendar: state.dashWantsCalendar,
+                         dashWeather: state.dashWantsWeather,
                          dashMirror: state.dashWantsMirror,
                          idleFace: state.settings.idleFaceEnabled,
                          compactSlot: state.compactNeedsSlot,

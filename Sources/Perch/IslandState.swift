@@ -63,6 +63,7 @@ final class IslandState: ObservableObject {
     let brightness = BrightnessController()
     let power = PowerMonitor()
     let lyrics = LyricsService()
+    let weather = WeatherModel()
 
     /// Rail membership honors the user's module toggles. The mirror lives in the media
     /// dashboard now, so the `.cam` tab is dropped from the top bar; the shelf drops
@@ -80,6 +81,8 @@ final class IslandState: ObservableObject {
     /// Whether they actually FIT is decided downstream against the screen width.
     var dashWantsCalendar: Bool { settings.showCalendar }
     var dashWantsMirror: Bool { settings.mirrorEnabled }
+    /// • weather column — the weather setting is on.
+    var dashWantsWeather: Bool { settings.weatherEnabled }
 
     /// Wired by the window controller: is the pointer REALLY inside the island hull?
     /// Resizing the panel rebuilds tracking areas, which fires a spurious mouseExited
@@ -249,6 +252,26 @@ final class IslandState: ObservableObject {
         // the open island so the dashboard column animates in/out. (Column CONTENT
         // updates on its own: the view observes `today` directly.)
         settings.$showCalendar.removeDuplicates().dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in withAnimation(Motion.tabMorph) { self?.objectWillChange.send() } }
+            .store(in: &bag)
+
+        // Weather: pull now, every 20 min, and whenever a weather setting changes.
+        weather.scheduleRefresh()
+        Timer.publish(every: 1200, on: .main, in: .common).autoconnect()
+            .sink { [weak self] _ in self?.weather.scheduleRefresh() }
+            .store(in: &bag)
+        Publishers.MergeMany(
+            settings.$weatherEnabled.map { _ in () }.eraseToAnyPublisher(),
+            settings.$weatherUnit.map { _ in () }.eraseToAnyPublisher(),
+            settings.$weatherLocationMode.map { _ in () }.eraseToAnyPublisher(),
+            settings.$weatherManualCity.debounce(for: .seconds(1), scheduler: DispatchQueue.main).map { _ in () }.eraseToAnyPublisher()
+        )
+        .receive(on: DispatchQueue.main)
+        .sink { [weak self] in self?.weather.scheduleRefresh() }   // coalesced (cancels prior)
+        .store(in: &bag)
+        // weatherEnabled flips `dashWantsWeather` (lives here) — reflow the hull.
+        settings.$weatherEnabled.removeDuplicates().dropFirst()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in withAnimation(Motion.tabMorph) { self?.objectWillChange.send() } }
             .store(in: &bag)

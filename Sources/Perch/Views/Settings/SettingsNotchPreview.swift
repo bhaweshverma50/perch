@@ -46,6 +46,7 @@ struct SettingsNotchPreview: View {
         case .huds:                                    return 60
         case .battery:                                 return 56
         case .shelf:                                   return 84
+        case .weather:                                 return 72
         case .general, .shortcuts, .advanced, .about:  return 46
         }
     }
@@ -59,6 +60,7 @@ struct SettingsNotchPreview: View {
         case .huds:                                    return "Volume HUD"
         case .battery:                                 return "Battery"
         case .shelf:                                   return "Shelf"
+        case .weather:                                 return "Weather"
         case .general, .shortcuts, .advanced, .about:  return "Perch"
         }
     }
@@ -74,8 +76,24 @@ struct SettingsNotchPreview: View {
         case .huds:                                    volumeHUD
         case .battery:                                 battery
         case .shelf:                                   shelf
+        case .weather:                                 weatherPreview
         case .general, .shortcuts, .advanced, .about:  idle
         }
+    }
+
+    // .weather — a condition glyph + a temperature/condition skeleton.
+    private var weatherPreview: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "cloud.sun.fill")
+                .font(.system(size: 24))
+                .symbolRenderingMode(.multicolor)
+            VStack(alignment: .leading, spacing: 4) {
+                RoundedRectangle(cornerRadius: 3).fill(Island.surface).frame(width: 48, height: 12)
+                RoundedRectangle(cornerRadius: 2).fill(Island.surface).frame(width: 32, height: 7)
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 16)
     }
 
     // .appearance — "Live activity": art + skeleton lines + progress + spectrogram.

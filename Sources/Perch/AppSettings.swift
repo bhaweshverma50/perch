@@ -72,6 +72,13 @@ final class AppSettings: ObservableObject {
     @Published var mediaControlsOrder: [String] { didSet { save(mediaControlsOrder, "mediaControlsOrder") } }
     @Published var showLyrics: Bool { didSet { save(showLyrics, "showLyrics") } }
 
+    // MARK: - Weather
+    @Published var weatherEnabled: Bool { didSet { save(weatherEnabled, "weatherEnabled") } }
+    @Published var weatherUnit: WeatherUnit { didSet { save(weatherUnit.rawValue, "weatherUnit") } }
+    @Published var weatherLocationMode: WeatherLocationMode { didSet { save(weatherLocationMode.rawValue, "weatherLocationMode") } }
+    @Published var weatherManualCity: String { didSet { save(weatherManualCity, "weatherManualCity") } }
+    @Published var weatherAnimation: WeatherAnimationLevel { didSet { save(weatherAnimation.rawValue, "weatherAnimation") } }
+
     // MARK: - Calendar
     @Published var showCalendar: Bool { didSet { save(showCalendar, "showCalendar") } }
     @Published var hideCompletedReminders: Bool { didSet { save(hideCompletedReminders, "hideCompletedReminders") } }
@@ -177,6 +184,13 @@ final class AppSettings: ObservableObject {
         fullScreenBehavior = Self.readEnum(defaults, "fullScreenBehavior", .hideForMediaApp)
         mediaControlsOrder = defaults.array(forKey: "mediaControlsOrder") as? [String] ?? ["shuffle", "previous", "playPause", "next", "favorite"]
         showLyrics = defaults.object(forKey: "showLyrics") as? Bool ?? true
+
+        // Weather (off by default so first run doesn't prompt for location unasked)
+        weatherEnabled = defaults.object(forKey: "weatherEnabled") as? Bool ?? false
+        weatherUnit = Self.readEnum(defaults, "weatherUnit", .celsius)
+        weatherLocationMode = Self.readEnum(defaults, "weatherLocationMode", .auto)
+        weatherManualCity = defaults.string(forKey: "weatherManualCity") ?? ""
+        weatherAnimation = Self.readEnum(defaults, "weatherAnimation", .calm)
 
         // Calendar
         showCalendar = defaults.object(forKey: "showCalendar") as? Bool ?? true

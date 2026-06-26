@@ -31,7 +31,7 @@ struct IslandMetrics {
     /// dashboard (media + calendar + mirror side-by-side), sized so all three fit
     /// COMFORTABLY. Still well inside the pre-grown panel's footprint (880 + 2×40
     /// gutter = 960 ≪ a notched Mac's ≥1512pt width), so the margin never clips.
-    static let maxHull = CGSize(width: 880, height: 236)
+    static let maxHull = CGSize(width: 1060, height: 236)
 
     /// The idle face's visible "chin": a rounded black lip hanging BELOW the hardware
     /// notch, full notch width so it reads as the notch's own lower edge (not a tab).
@@ -55,6 +55,8 @@ struct IslandMetrics {
     static let dashCalendarWidth: CGFloat = 210
     /// Mirror tile, sized to sit comfortably beside the media + calendar.
     static let dashMirrorWidth: CGFloat = 176
+    /// Weather column: condition glyph + big temperature + hi/lo.
+    static let dashWeatherWidth: CGFloat = 168
     /// One vertical hairline separator's footprint in the columns' HStack:
     /// spacing on each side (dashColumnGap) + the 1pt rule.
     static let dashColumnGap: CGFloat = 12
@@ -67,31 +69,33 @@ struct IslandMetrics {
     /// side columns gracefully on a too-narrow display rather than overflow).
     /// `wantCalendar`/`wantMirror` are the feature gates resolved by the caller
     /// (today-enabled + has events; mirrorEnabled).
-    static func mediaDashboard(screenWidth: CGFloat, wantCalendar: Bool, wantMirror: Bool)
-        -> (width: CGFloat, calendar: Bool, mirror: Bool) {
+    static func mediaDashboard(screenWidth: CGFloat, wantCalendar: Bool,
+                               wantWeather: Bool = false, wantMirror: Bool)
+        -> (width: CGFloat, calendar: Bool, weather: Bool, mirror: Bool) {
         // Solo media: a comfortable card for the big cover + text + bottom transport.
-        guard wantCalendar || wantMirror else { return (460, false, false) }
+        guard wantCalendar || wantWeather || wantMirror else { return (460, false, false, false) }
 
         // The widest the hull may ever be: the pre-grown panel ceiling, and never
         // wider than the screen can host (leave a margin so the rounded hull + its
         // shadow don't kiss the screen edges).
         let ceiling = min(maxHull.width, screenWidth - 48)
 
-        // bodyWidth(...) → the full hull width for a given column set.
-        func hull(calendar: Bool, mirror: Bool) -> CGFloat {
+        // hull(...) → the full hull width for a given column set.
+        func hull(_ calendar: Bool, _ weather: Bool, _ mirror: Bool) -> CGFloat {
             var body = dashMediaWidth
             if calendar { body += dashSeparator + dashCalendarWidth }
+            if weather { body += dashSeparator + dashWeatherWidth }
             if mirror { body += dashSeparator + dashMirrorWidth }
             return body + 2 * outerPadH
         }
 
-        var calendar = wantCalendar
-        var mirror = wantMirror
-        // Trim the cheapest-to-lose column first if we can't fit both: mirror is a
-        // nicety, calendar carries information, so mirror drops before calendar.
-        if hull(calendar: calendar, mirror: mirror) > ceiling { mirror = false }
-        if hull(calendar: calendar, mirror: mirror) > ceiling { calendar = false }
-        return (hull(calendar: calendar, mirror: mirror), calendar, mirror)
+        var calendar = wantCalendar, weather = wantWeather, mirror = wantMirror
+        // Trim cheapest-to-lose first when we can't fit them all: mirror (a nicety),
+        // then weather, then calendar (carries the most information).
+        if hull(calendar, weather, mirror) > ceiling { mirror = false }
+        if hull(calendar, weather, mirror) > ceiling { weather = false }
+        if hull(calendar, weather, mirror) > ceiling { calendar = false }
+        return (hull(calendar, weather, mirror), calendar, weather, mirror)
     }
 
     /// Spec: idle 10 / minimal 12 / compact 16 / expanded 20.
@@ -112,7 +116,7 @@ struct IslandMetrics {
                   shelfCount: Int = 0, barItems: Int = 0,
                   mediaActive: Bool = true, todayCount: Int = 4,
                   clipsEmpty: Bool = false,
-                  dashCalendar: Bool = false, dashMirror: Bool = false,
+                  dashCalendar: Bool = false, dashWeather: Bool = false, dashMirror: Bool = false,
                   idleFace: Bool = false, compactSlot: Bool = true,
                   screenWidth: CGFloat = .greatestFiniteMagnitude) -> CGSize {
         switch phase {
@@ -151,8 +155,8 @@ struct IslandMetrics {
         case .expanded:
             return expandedHull(for: tab, shelfCount: shelfCount, barItems: barItems,
                                 todayCount: todayCount, clipsEmpty: clipsEmpty,
-                                dashCalendar: dashCalendar, dashMirror: dashMirror,
-                                screenWidth: screenWidth)
+                                dashCalendar: dashCalendar, dashWeather: dashWeather,
+                                dashMirror: dashMirror, screenWidth: screenWidth)
         }
     }
 
@@ -170,7 +174,8 @@ struct IslandMetrics {
     /// Empty states hug too: a near-empty module must not open as an oversized slab.
     private func expandedHull(for tab: IslandTab, shelfCount: Int, barItems: Int,
                               todayCount: Int, clipsEmpty: Bool,
-                              dashCalendar: Bool = false, dashMirror: Bool = false,
+                              dashCalendar: Bool = false, dashWeather: Bool = false,
+                              dashMirror: Bool = false,
                               screenWidth: CGFloat = .greatestFiniteMagnitude) -> CGSize {
         let clamped: (CGSize) -> CGSize = { s in
             CGSize(width: min(max(s.width, Self.railFloor), Self.maxHull.width),
@@ -179,8 +184,8 @@ struct IslandMetrics {
         // Every tab shares ONE expanded SIZE — the home (media) width AND a single
         // height — so switching tabs never jumps the island (sideways or taller). Each
         // module scrolls/hugs within that consistent container.
-        let dash = Self.mediaDashboard(screenWidth: screenWidth,
-                                       wantCalendar: dashCalendar, wantMirror: dashMirror)
+        let dash = Self.mediaDashboard(screenWidth: screenWidth, wantCalendar: dashCalendar,
+                                       wantWeather: dashWeather, wantMirror: dashMirror)
         return clamped(CGSize(width: dash.width, height: Self.expandedHeight))
     }
 }

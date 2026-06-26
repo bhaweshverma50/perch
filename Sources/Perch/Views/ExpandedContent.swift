@@ -31,10 +31,13 @@ struct ExpandedIsland: View {
             .padding(.horizontal, IslandMetrics.outerPadH)
             .padding(.bottom, IslandMetrics.outerPadBottom)
         }
-        // Media-only cover glow, behind everything and filling the hull (the host's mask
-        // rounds it) so there's no inset black border around it.
+        // Behind everything, filling the hull (the host's mask rounds it): the animated
+        // weather backdrop (any tab, when on) + the media-only album glow on top.
         .background {
-            if state.tab == .media { AmbientArt(media: state.media) }
+            ZStack {
+                ExpandedWeatherBackdrop(weather: state.weather, settings: state.settings)
+                if state.tab == .media { AmbientArt(media: state.media) }
+            }
         }
         .onAppear {
             if state.tab == .media { state.media.startPolling() }
@@ -61,6 +64,22 @@ struct ExpandedIsland: View {
     }
 }
 
+/// The animated weather backdrop for the open island — observes the weather model +
+/// settings so it appears/updates when a reading lands or the animation level changes.
+/// Renders nothing unless weather is on, an animation level is picked, and we have a
+/// current condition.
+private struct ExpandedWeatherBackdrop: View {
+    @ObservedObject var weather: WeatherModel
+    @ObservedObject var settings: AppSettings
+
+    var body: some View {
+        if settings.weatherEnabled, settings.weatherAnimation != .off, let now = weather.current {
+            WeatherBackdrop(effect: now.condition.effect(isDay: now.isDay),
+                            intensity: settings.weatherAnimation.intensity, isDay: now.isDay)
+        }
+    }
+}
+
 /// The media tab's expanded "Home" layout: the now-playing module always, plus —
 /// when enabled and there's room on this screen — a compact calendar column and a
 /// mirror column beside it, hairline-divided. The COLUMN SET and the hull WIDTH come
@@ -76,9 +95,10 @@ struct MediaDashboard: View {
         let dash = IslandMetrics.mediaDashboard(
             screenWidth: geometry.screen.width,
             wantCalendar: state.dashWantsCalendar,
+            wantWeather: state.dashWantsWeather,
             wantMirror: state.dashWantsMirror)
 
-        let hasColumn = dash.calendar || dash.mirror
+        let hasColumn = dash.calendar || dash.weather || dash.mirror
         HStack(spacing: IslandMetrics.dashColumnGap) {
             // Media keeps its full body when solo; shares a fixed slice once a side
             // column joins (widths mirror IslandMetrics.dash* so nothing clips). The
@@ -93,6 +113,11 @@ struct MediaDashboard: View {
                 Divider().overlay(Island.hairline)
                 CompactCalendarColumn(model: state.today)
                     .frame(width: IslandMetrics.dashCalendarWidth)
+            }
+            if dash.weather {
+                Divider().overlay(Island.hairline)
+                WeatherTile(weather: state.weather)
+                    .frame(width: IslandMetrics.dashWeatherWidth)
             }
             if dash.mirror {
                 Divider().overlay(Island.hairline)

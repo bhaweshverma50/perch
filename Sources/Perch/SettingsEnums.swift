@@ -12,6 +12,36 @@ enum NotchHeightMode: String, CaseIterable, Identifiable {
     }
 }
 
+enum WeatherLocationMode: String, CaseIterable, Identifiable {
+    case auto, manual
+    var id: String { rawValue }
+    var label: String { self == .auto ? "Automatic" : "Manual city" }
+}
+
+enum WeatherUnit: String, CaseIterable, Identifiable {
+    case celsius, fahrenheit
+    var id: String { rawValue }
+    var label: String { self == .celsius ? "Celsius (°C)" : "Fahrenheit (°F)" }
+    /// Open-Meteo's `temperature_unit` query value.
+    var apiValue: String { self == .celsius ? "celsius" : "fahrenheit" }
+    var symbol: String { self == .celsius ? "°C" : "°F" }
+}
+
+/// Weather animation richness — also the master on/off (`.off`).
+enum WeatherAnimationLevel: String, CaseIterable, Identifiable {
+    case off, calm, lively
+    var id: String { rawValue }
+    var label: String { rawValue.capitalized }
+    /// Particle-count / opacity multiplier the effects scale against.
+    var intensity: Double {
+        switch self {
+        case .off: return 0
+        case .calm: return 0.55
+        case .lively: return 1.0
+        }
+    }
+}
+
 enum SliderColour: String, CaseIterable, Identifiable {
     case albumArt, white, accent
     var id: String { rawValue }

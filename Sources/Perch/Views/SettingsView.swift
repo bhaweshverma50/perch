@@ -4,7 +4,7 @@ import EventKit
 
 /// The ten settings sections, in sidebar order. Each carries its title + SF Symbol.
 enum SettingsTab: String, CaseIterable, Identifiable {
-    case general, appearance, media, calendar, huds, battery, shelf, shortcuts, advanced, about
+    case general, appearance, media, calendar, weather, huds, battery, shelf, shortcuts, advanced, about
 
     var id: String { rawValue }
 
@@ -14,6 +14,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .appearance: return "Appearance"
         case .media:      return "Media"
         case .calendar:   return "Calendar"
+        case .weather:    return "Weather"
         case .huds:       return "HUDs"
         case .battery:    return "Battery"
         case .shelf:      return "Shelf"
@@ -29,6 +30,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .appearance: return "eye"
         case .media:      return "play.circle"
         case .calendar:   return "calendar"
+        case .weather:    return "cloud.sun"
         // `gauge.medium` is Ventura+; fall back to `gauge` on anything older.
         case .huds:       return NSImage(systemSymbolName: "gauge.medium", accessibilityDescription: nil) != nil ? "gauge.medium" : "gauge"
         case .battery:    return "battery.100"
@@ -120,6 +122,7 @@ struct SettingsView: View {
     private var panel: some View {
         switch section {
         case .general:    GeneralPanel(settings: settings)
+        case .weather:    WeatherPanel(settings: settings)
         case .appearance: AppearancePanel(settings: settings)
         case .media:      MediaPanel(settings: settings)
         case .calendar:   CalendarPanel(settings: settings)

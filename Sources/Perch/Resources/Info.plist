@@ -24,5 +24,9 @@
 	<string>Perch's Cam module shows a quick webcam mirror inside the island.</string>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>Perch controls Music or Spotify playback from the island's Media module.</string>
+	<key>NSLocationUsageDescription</key>
+	<string>Perch uses your location to show local weather in the island.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Perch uses your location to show local weather in the island.</string>
 </dict>
 </plist>

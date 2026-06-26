@@ -23,6 +23,9 @@ extension GestureSensitivity: SettingsOption {}
 extension AccentChoice: SettingsOption {}
 extension QuickShareService: SettingsOption {}
 extension FullScreenBehavior: SettingsOption {}
+extension WeatherUnit: SettingsOption {}
+extension WeatherLocationMode: SettingsOption {}
+extension WeatherAnimationLevel: SettingsOption {}
 
 // MARK: - Group container
 
