@@ -62,6 +62,9 @@ final class AppSettings: ObservableObject {
     @Published var mirrorEnabled: Bool { didSet { save(mirrorEnabled, "mirrorEnabled") } }
     @Published var mirrorShape: MirrorShape { didSet { save(mirrorShape.rawValue, "mirrorShape") } }
     @Published var idleFaceEnabled: Bool { didSet { save(idleFaceEnabled, "idleFaceEnabled") } }
+    /// Gap (pt) between the idle face's two eyes — "bring eyes closer". Default 56
+    /// reads as one face; the old wide-framing look was 78.
+    @Published var idleFaceEyeGap: Double { didSet { save(idleFaceEyeGap, "idleFaceEyeGap") } }
 
     // MARK: - Media
     @Published var showMusicLiveActivity: Bool { didSet { save(showMusicLiveActivity, "showMusicLiveActivity") } }
@@ -175,6 +178,7 @@ final class AppSettings: ObservableObject {
         mirrorEnabled = defaults.object(forKey: "mirrorEnabled") as? Bool ?? true
         mirrorShape = Self.readEnum(defaults, "mirrorShape", .circle)
         idleFaceEnabled = defaults.object(forKey: "idleFaceEnabled") as? Bool ?? true
+        idleFaceEyeGap = defaults.object(forKey: "idleFaceEyeGap") as? Double ?? 56
 
         // Media
         showMusicLiveActivity = defaults.object(forKey: "showMusicLiveActivity") as? Bool ?? true

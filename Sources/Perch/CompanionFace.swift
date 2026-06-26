@@ -1,0 +1,101 @@
+import Foundation
+import CoreGraphics
+
+/// Pure logic for the idle companion. Kept free of SwiftUI and deterministic so it's
+/// unit-tested exactly like `IdleFace.blinkScale` — the view layer just renders what
+/// these decide. See `CompanionTests`.
+
+extension IdleFace {
+    /// How sleepy the face is, derived purely from how long the cursor has sat still.
+    enum Mood: Equatable { case alert, relaxed, dozing, asleep }
+
+    // Idle thresholds (seconds). Tunable; defaults are demo-friendly — the face dozes
+    // within ~20s and sleeps by ~45s of zero cursor movement, and ANY movement wakes it.
+    // ponytail: plain constants; promote to a per-character field in Phase 1.
+    nonisolated static let relaxAfter: TimeInterval = 6
+    nonisolated static let dozeAfter: TimeInterval = 20
+    nonisolated static let sleepAfter: TimeInterval = 45
+
+    /// Mood as a pure step function of idle seconds. Monotonic: sleepiness only grows.
+    /// Negative/zero (clock skew, first frame) reads as `.alert`, never asleep.
+    nonisolated static func mood(idleSeconds: TimeInterval) -> Mood {
+        if idleSeconds < relaxAfter { return .alert }
+        if idleSeconds < dozeAfter { return .relaxed }
+        if idleSeconds < sleepAfter { return .dozing }
+        return .asleep
+    }
+}
+
+/// Per-frame glue for the idle face: threads idle-dwell and the pet detector across
+/// TimelineView ticks. Held in `@State` and mutated in place — deliberately NOT an
+/// ObservableObject, so it never invalidates the view (the TimelineView already redraws
+/// each tick). The DECISIONS it returns come from the pure, tested pieces above.
+final class FaceMotor {
+    struct Frame { let idleSeconds: TimeInterval; let petting: Bool }
+
+    private var lastActive: TimeInterval = 0
+    private var lastCursor: CGPoint = .zero
+    private var started = false
+    private var pet = PetSweep()
+    private var petUntil: TimeInterval = -.greatestFiniteMagnitude
+
+    /// Advance one tick. `idleSeconds` grows while the cursor sits still and resets to 0
+    /// on ANY movement (so the face wakes instantly). While hovering the chin, the
+    /// horizontal delta feeds `PetSweep`; a detected pet keeps `petting` true for ~1.5s.
+    func advance(now: TimeInterval, cursor: CGPoint, hovering: Bool) -> Frame {
+        guard started else {
+            started = true
+            lastActive = now
+            lastCursor = cursor
+            return Frame(idleSeconds: 0, petting: false)
+        }
+        let dx = cursor.x - lastCursor.x
+        let moved = hypot(dx, cursor.y - lastCursor.y) > 0.5
+        if moved { lastActive = now }
+        if hovering {
+            if pet.add(dx) { petUntil = now + 1.5 }
+        } else {
+            pet.reset()
+        }
+        lastCursor = cursor
+        return Frame(idleSeconds: now - lastActive, petting: now < petUntil)
+    }
+}
+
+/// Detects the "pet me" gesture: a cursor sweeping back and forth across the chin.
+/// Fed the per-tick horizontal delta (no global monitor — same data the TimelineView
+/// already samples). Counts direction reversals of significant movement; fires once
+/// when enough pile up, then resets. Mirrors `SwipeAccumulator`'s pure-struct style.
+struct PetSweep {
+    let reversalsToPet: Int
+    let minMagnitude: CGFloat
+    private var reversals = 0
+    private var lastSign = 0          // -1 / 0 (none yet) / +1
+
+    init(reversalsToPet: Int = 3, minMagnitude: CGFloat = 2) {
+        self.reversalsToPet = reversalsToPet
+        self.minMagnitude = minMagnitude
+    }
+
+    /// Feed one horizontal delta. Returns true the moment a full sweep is detected
+    /// (then resets for the next one). Sub-threshold jitter is ignored entirely.
+    mutating func add(_ dx: CGFloat) -> Bool {
+        guard abs(dx) >= minMagnitude else { return false }
+        let sign: Int = dx > 0 ? 1 : -1
+        if lastSign != 0 && sign != lastSign {
+            reversals += 1
+            if reversals >= reversalsToPet {
+                reset()
+                return true
+            }
+        }
+        lastSign = sign
+        return false
+    }
+
+    /// New gesture, clean slate — leftover reversals must not leak across sessions.
+    mutating func reset() {
+        reversals = 0
+        lastSign = 0
+    }
+}

@@ -1,0 +1,89 @@
+import XCTest
+import CoreGraphics
+@testable import Perch
+
+/// Pure logic for the idle companion: mood drift over idle time, and the petting
+/// "hover back-and-forth" detector. Same deterministic, unit-tested style as
+/// `IdleFaceTests` (blinkScale / eyeOffset).
+final class CompanionTests: XCTestCase {
+
+    // MARK: - mood(idleSeconds:)
+
+    func testMoodAlertWhenRecentlyActive() {
+        XCTAssertEqual(IdleFace.mood(idleSeconds: 0), .alert)
+        XCTAssertEqual(IdleFace.mood(idleSeconds: IdleFace.relaxAfter - 0.01), .alert)
+    }
+
+    func testMoodNegativeIdleIsAlert() {
+        // Clock skew / first frame must never read as "asleep".
+        XCTAssertEqual(IdleFace.mood(idleSeconds: -5), .alert)
+    }
+
+    func testMoodWalksRelaxedDozingAsleepAtThresholds() {
+        XCTAssertEqual(IdleFace.mood(idleSeconds: IdleFace.relaxAfter), .relaxed)
+        XCTAssertEqual(IdleFace.mood(idleSeconds: IdleFace.dozeAfter), .dozing)
+        XCTAssertEqual(IdleFace.mood(idleSeconds: IdleFace.sleepAfter), .asleep)
+        XCTAssertEqual(IdleFace.mood(idleSeconds: IdleFace.sleepAfter + 100), .asleep)
+    }
+
+    func testMoodThresholdsStrictlyIncrease() {
+        XCTAssertLessThan(IdleFace.relaxAfter, IdleFace.dozeAfter)
+        XCTAssertLessThan(IdleFace.dozeAfter, IdleFace.sleepAfter)
+    }
+
+    func testMoodSleepinessIsMonotonic() {
+        // Sleepiness only ever increases as idle time grows — never bounces back.
+        let order: [IdleFace.Mood] = [.alert, .relaxed, .dozing, .asleep]
+        var lastIdx = 0
+        for s in stride(from: 0.0, through: IdleFace.sleepAfter + 5, by: 0.5) {
+            let idx = order.firstIndex(of: IdleFace.mood(idleSeconds: s))!
+            XCTAssertGreaterThanOrEqual(idx, lastIdx, "mood regressed at idle=\(s)")
+            lastIdx = idx
+        }
+    }
+
+    // MARK: - PetSweep (hover back-and-forth detector)
+
+    func testPetSweepTriggersOnAlternatingSweeps() {
+        var s = PetSweep()
+        XCTAssertFalse(s.add(5))    // first significant sample sets direction
+        XCTAssertFalse(s.add(-5))   // reversal 1
+        XCTAssertFalse(s.add(5))    // reversal 2
+        XCTAssertTrue(s.add(-5))    // reversal 3 → petting
+    }
+
+    func testPetSweepIgnoresSameDirection() {
+        var s = PetSweep()
+        for _ in 0..<10 { XCTAssertFalse(s.add(5)) }   // dragging one way is not petting
+    }
+
+    func testPetSweepIgnoresSubThresholdJitter() {
+        var s = PetSweep()
+        // A trembling-still cursor (tiny deltas) must not read as petting.
+        for i in 0..<20 {
+            let dx: CGFloat = (i % 2 == 0) ? 0.4 : -0.4
+            XCTAssertFalse(s.add(dx))
+        }
+    }
+
+    func testPetSweepResetsAfterTriggerSoItCanFireAgain() {
+        var s = PetSweep()
+        _ = s.add(5); _ = s.add(-5); _ = s.add(5)
+        XCTAssertTrue(s.add(-5))    // first trigger
+        // Clean slate after firing: a fresh full sweep is needed to fire again.
+        XCTAssertFalse(s.add(5))
+        XCTAssertFalse(s.add(-5))
+        XCTAssertFalse(s.add(5))
+        XCTAssertTrue(s.add(-5))
+    }
+
+    func testPetSweepResetClearsProgress() {
+        var s = PetSweep()
+        _ = s.add(5); _ = s.add(-5)   // partway to a trigger
+        s.reset()
+        XCTAssertFalse(s.add(5))
+        XCTAssertFalse(s.add(-5))
+        XCTAssertFalse(s.add(5))
+        XCTAssertTrue(s.add(-5))
+    }
+}

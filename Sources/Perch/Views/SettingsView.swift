@@ -297,6 +297,7 @@ private struct AppearancePanel: View {
             ToggleRow("Enable notch mirror", isOn: $settings.mirrorEnabled)
             PickerRow("Mirror shape", selection: $settings.mirrorShape)
             ToggleRow("Cool face animation while idle", isOn: $settings.idleFaceEnabled)
+            SliderRow("Eye spacing", value: $settings.idleFaceEyeGap, in: 30...90) { "\(Int($0))" }
         }
     }
 }

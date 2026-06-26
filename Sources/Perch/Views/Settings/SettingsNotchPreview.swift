@@ -219,7 +219,9 @@ struct SettingsNotchPreview: View {
     @ViewBuilder
     private var idle: some View {
         if settings.idleFaceEnabled {
-            HStack(spacing: 26) {
+            // Track the live "Eye spacing" setting (scaled to this mini notch) so the
+            // preview reflects the slider as it drags. 26pt here ≈ the 56pt default live.
+            HStack(spacing: settings.idleFaceEyeGap * (26.0 / 56.0)) {
                 Capsule().fill(.white).frame(width: 9, height: 11)
                 Capsule().fill(.white).frame(width: 9, height: 11)
             }

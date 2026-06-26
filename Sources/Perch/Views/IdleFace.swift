@@ -26,17 +26,25 @@ struct IdleFace: View {
     /// above and below) so they have room to blink, glance, and bounce comfortably.
     let lipHeight: CGFloat
 
+    /// Observed so the "Eye spacing" slider re-renders the live face as it drags.
+    @ObservedObject private var settings = AppSettings.shared
+
     @State private var hovering = false
     @State private var boop = false              // tap: eyes shut + bounce
     @State private var bounce: CGFloat = 1
+    /// Threads idle-dwell + pet detection across ticks (mutated in place; no @Published,
+    /// so it never triggers a re-render — the TimelineView already drives redraw).
+    @State private var motor = FaceMotor()
 
     // Eyes sit in the ~16-18pt chin below the notch. Round-ish so they read as eyes,
-    // not slivers; spread wide so they frame the notch rather than huddle in the
-    // middle. Tuned against the live notch — see IslandMetrics.idleFaceLip.
+    // not slivers. Horizontal spacing is the user's `idleFaceEyeGap` (default 56 — a
+    // tighter pair than the old 78 "frame the notch" look). Tuned against the live
+    // notch — see IslandMetrics.idleFaceLip.
     private let eyeSize = CGSize(width: 11, height: 11)
-    private let eyeGap: CGFloat = 78             // gap between the two eyes
     private let maxGlance: CGFloat = 3           // eyes drift at most 3pt toward cursor
     private let topMargin: CGFloat = 3           // gap from the bezel down to the eyes
+
+    private var eyeGap: CGFloat { CGFloat(settings.idleFaceEyeGap) }
 
     /// Bottom padding that sits the eyes high in the lip (just under the notch), with
     /// the rest of the chin as room below to glance/bounce into.
@@ -45,19 +53,43 @@ struct IdleFace: View {
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: Motion.reduceMotion)) { tl in
             let t = tl.date.timeIntervalSinceReferenceDate
-            let blink = Motion.reduceMotion ? 1.0 : Self.blinkScale(at: t)
             // Read the pointer ON the tick (30fps) instead of a global mouse monitor —
             // the monitor fired a full re-render per mouse-move (100s/sec), which made
-            // the idle face laggy and the transition out of it janky.
-            let glance = Motion.reduceMotion
-                ? .zero
-                : Self.eyeOffset(cursor: NSEvent.mouseLocation, center: notchCenter, max: maxGlance)
+            // the idle face laggy and the transition out of it janky. The motor also
+            // uses this same sample for idle-dwell + the pet (hover-sweep) detector.
+            let cursor = NSEvent.mouseLocation
+            let frame = motor.advance(now: t, cursor: cursor, hovering: hovering)
 
-            HStack(spacing: eyeGap) {
-                eye(blink: blink, glance: glance)
-                eye(blink: blink, glance: glance)
+            // Reduce Motion pauses the timeline → no idle-dwell ticks; the face stays
+            // its static awake self (today's behavior) rather than drifting to sleep.
+            let mood = Motion.reduceMotion ? Mood.alert : Self.mood(idleSeconds: frame.idleSeconds)
+            let petting = frame.petting && !Motion.reduceMotion
+            let happy = (hovering || petting) && !boop
+            let awake = mood == .alert || mood == .relaxed
+            let blink = Motion.reduceMotion ? 1.0 : Self.blinkScale(at: t)
+            let lid = Self.lidScale(blink: blink, mood: mood, boop: boop)
+            let glance: CGSize = (Motion.reduceMotion || boop || happy || !awake)
+                ? .zero
+                : Self.eyeOffset(cursor: cursor, center: notchCenter, max: maxGlance)
+
+            // Whole-face ambient motion (all zero under Reduce Motion since the timeline
+            // is paused): a slow nod while dozing, a calm breathing scale while asleep,
+            // a quick happy wiggle while being petted.
+            let nodY: CGFloat = mood == .dozing ? CGFloat(sin(t * .pi * 2 / 3.0)) * 1.5 : 0
+            let breathe: CGFloat = mood == .asleep ? 1 + CGFloat(sin(t * .pi * 2 / 4.0)) * 0.04 : 1
+            let wiggleX: CGFloat = petting ? CGFloat(sin(t * .pi * 2 / 0.22)) * 2 : 0
+
+            ZStack {
+                HStack(spacing: eyeGap) {
+                    eye(lid: lid, anchor: Self.lidAnchor(mood), happy: happy, glance: glance)
+                    eye(lid: lid, anchor: Self.lidAnchor(mood), happy: happy, glance: glance)
+                }
+                if mood == .asleep {
+                    sleepZ(t: t).offset(x: eyeGap / 2 + 16, y: -1)
+                }
             }
-            .scaleEffect(bounce)
+            .scaleEffect(bounce * breathe)
+            .offset(x: wiggleX, y: nodY)
             .animation(Motion.reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.55),
                        value: bounce)
             // Hit area = the full-width chin row (eye height), so hovering anywhere
@@ -75,25 +107,52 @@ struct IdleFace: View {
         .accessibilityHidden(true)   // decorative; the notch's real affordances carry labels
     }
 
-    /// One eye. At rest: a white blob that blinks (vertical squash) and drifts toward
-    /// the cursor. On hover: a happy upward arc (`◠`). On tap: shut, briefly.
-    private func eye(blink: CGFloat, glance: CGSize) -> some View {
-        let happy = hovering && !boop
-        return ZStack {
+    /// One eye. Awake: a white blob that blinks (vertical squash) and drifts toward the
+    /// cursor. Hover/pet: a happy upward arc (`◠`). Dozing: a heavy drooping lid. Asleep:
+    /// a thin flat line. Tap: shut, briefly. The `lid`/`anchor` carry the mood; `happy`
+    /// swaps to the arc; `glance` is pre-zeroed by the caller when the eyes are closed.
+    private func eye(lid: CGFloat, anchor: UnitPoint, happy: Bool, glance: CGSize) -> some View {
+        ZStack {
             if happy {
                 HappyEyeArc()
                     .stroke(.white, style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
             } else {
                 Capsule()
                     .fill(.white)
-                    .scaleEffect(x: 1, y: boop ? 0.12 : max(0.12, blink), anchor: .center)
+                    .scaleEffect(x: 1, y: lid, anchor: anchor)
             }
         }
         .frame(width: eyeSize.width, height: eyeSize.height)
         .offset(happy ? .zero : glance)
-        .animation(Motion.reduceMotion ? nil : .easeInOut(duration: 0.14), value: hovering)
-        .animation(Motion.reduceMotion ? nil : .easeInOut(duration: 0.10), value: boop)
+        .animation(Motion.reduceMotion ? nil : .easeInOut(duration: 0.14), value: happy)
     }
+
+    /// A small "z" rising and fading beside the sleeping face. Pure from `t`.
+    private func sleepZ(t: TimeInterval) -> some View {
+        let p = t.truncatingRemainder(dividingBy: 2.4) / 2.4    // 0…1 loop
+        return Text("z")
+            .font(.system(size: 8, weight: .bold, design: .rounded))
+            .foregroundStyle(.white.opacity(sin(p * .pi) * 0.65))
+            .offset(y: -CGFloat(p) * 7)
+    }
+
+    // MARK: - Eye geometry per mood (pure)
+
+    /// Vertical lid scale (1 = wide open, ~0.1 = a thin line). Tap shut wins; then mood:
+    /// asleep is a flat line, dozing a heavy half-lid that still blinks, awake the normal
+    /// blink. Floored so the eye never fully vanishes.
+    nonisolated static func lidScale(blink: CGFloat, mood: Mood, boop: Bool) -> CGFloat {
+        if boop { return 0.12 }
+        switch mood {
+        case .asleep:           return 0.10
+        case .dozing:           return 0.45 * blink
+        case .alert, .relaxed:  return max(0.12, blink)
+        }
+    }
+
+    /// Dozing lids droop from the TOP (anchor the squash at the bottom); every other
+    /// state squashes about the center.
+    nonisolated static func lidAnchor(_ mood: Mood) -> UnitPoint { mood == .dozing ? .bottom : .center }
 
     // MARK: - Interaction
 
