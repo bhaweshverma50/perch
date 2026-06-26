@@ -74,7 +74,7 @@ struct CamView: View {
 /// Clips the mirror to `mirrorShape`. `clipShape` is generic over a single
 /// concrete Shape, so the circle / rounded-square cases each clip in their own
 /// branch rather than smuggling two types through one call.
-private struct MirrorClip: ViewModifier {
+struct MirrorClip: ViewModifier {
     let shape: MirrorShape
 
     func body(content: Content) -> some View {

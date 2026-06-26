@@ -83,8 +83,11 @@ struct MediaDashboard: View {
             // Media keeps its full body when solo; shares a fixed slice once a side
             // column joins (widths mirror IslandMetrics.dash* so nothing clips). The
             // shared slice is tight, so it runs dense (smaller art + controls).
+            // Media flexes to fill whatever the side columns leave, so any hull-vs-
+            // content slack is absorbed HERE (not dumped to the right of the last
+            // column as an uneven gap). Side columns stay fixed-width.
             MediaView(media: state.media, lyrics: state.lyrics, artworkNS: artworkNS, dense: hasColumn)
-                .frame(maxWidth: hasColumn ? IslandMetrics.dashMediaWidth : .infinity)
+                .frame(maxWidth: .infinity)
 
             if dash.calendar {
                 Divider().overlay(Island.hairline)
@@ -122,6 +125,10 @@ private struct MirrorColumn: View {
                     .buttonStyle(.plain)
             }
         }
+        // A centered square so the tile has even margins on all sides instead of
+        // stretching to fill the taller column.
+        .aspectRatio(1, contentMode: .fit)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onChange(of: state.phase) { _, phase in
             if phase != .expanded { live = false }
         }
@@ -129,8 +136,7 @@ private struct MirrorColumn: View {
 
     private var placeholder: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Island.surface)
+            Rectangle().fill(Island.surface)
             VStack(spacing: 7) {
                 Image(systemName: "web.camera")
                     .font(.system(size: 24, weight: .regular))
@@ -141,7 +147,9 @@ private struct MirrorColumn: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        // Same clip as the live mirror, so the placeholder matches the chosen shape.
+        .modifier(MirrorClip(shape: state.settings.mirrorShape))
+        .contentShape(Rectangle())
         .help("Tap to mirror your camera")
     }
 }
