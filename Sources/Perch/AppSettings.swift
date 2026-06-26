@@ -65,6 +65,13 @@ final class AppSettings: ObservableObject {
     /// Gap (pt) between the idle face's two eyes — "bring eyes closer". Default 56
     /// reads as one face; the old wide-framing look was 78.
     @Published var idleFaceEyeGap: Double { didSet { save(idleFaceEyeGap, "idleFaceEyeGap") } }
+    /// Which companion character is shown (built-in id; user customs come later).
+    @Published var activeCharacterID: String { didSet { save(activeCharacterID, "activeCharacterID") } }
+    /// User colour override for the idle face. `.character` keeps each one's own palette.
+    @Published var idleFaceColor: IdleFaceColor { didSet { save(idleFaceColor.rawValue, "idleFaceColor") } }
+
+    /// The resolved active character (falls back to Perch). Plain lookup, no #Predicate.
+    var activeCharacter: Character { Character.builtIn(activeCharacterID) ?? .perch }
 
     // MARK: - Media
     @Published var showMusicLiveActivity: Bool { didSet { save(showMusicLiveActivity, "showMusicLiveActivity") } }
@@ -179,6 +186,8 @@ final class AppSettings: ObservableObject {
         mirrorShape = Self.readEnum(defaults, "mirrorShape", .circle)
         idleFaceEnabled = defaults.object(forKey: "idleFaceEnabled") as? Bool ?? true
         idleFaceEyeGap = defaults.object(forKey: "idleFaceEyeGap") as? Double ?? 56
+        activeCharacterID = defaults.string(forKey: "activeCharacterID") ?? "perch"
+        idleFaceColor = Self.readEnum(defaults, "idleFaceColor", .character)
 
         // Media
         showMusicLiveActivity = defaults.object(forKey: "showMusicLiveActivity") as? Bool ?? true

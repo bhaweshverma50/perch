@@ -72,6 +72,11 @@ struct IdleFace: View {
                 ? .zero
                 : Self.eyeOffset(cursor: cursor, center: notchCenter, max: maxGlance)
 
+            // The active character + its resolved expression + colour for this frame.
+            let character = settings.activeCharacter
+            let state = Self.faceState(mood: mood, hovering: hovering, boop: boop, petting: petting)
+            let faceColor = resolvedColor(for: state, character: character)
+
             // Whole-face ambient motion (all zero under Reduce Motion since the timeline
             // is paused): a slow nod while dozing, a calm breathing scale while asleep,
             // a quick happy wiggle while being petted.
@@ -80,12 +85,26 @@ struct IdleFace: View {
             let wiggleX: CGFloat = petting ? CGFloat(sin(t * .pi * 2 / 0.22)) * 2 : 0
 
             ZStack {
-                HStack(spacing: eyeGap) {
-                    eye(lid: lid, anchor: Self.lidAnchor(mood), happy: happy, glance: glance)
-                    eye(lid: lid, anchor: Self.lidAnchor(mood), happy: happy, glance: glance)
-                }
-                if mood == .asleep {
-                    sleepZ(t: t).offset(x: eyeGap / 2 + 16, y: -1)
+                if character.engine == .text {
+                    // The whole character (face + arms) is a kaomoji string; frames swap
+                    // by FaceState. minimumScaleFactor lets wide kaomoji shrink to fit the
+                    // chin instead of clipping/wrapping.
+                    Text(character.frame(for: state))
+                        .font(.system(size: 14, weight: .semibold, design: .rounded))
+                        .foregroundStyle(faceColor)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
+                        .frame(maxWidth: .infinity)
+                } else {
+                    HStack(spacing: eyeGap) {
+                        eye(lid: lid, anchor: Self.lidAnchor(mood), happy: happy, glance: glance,
+                            shape: character.eyeShape, color: faceColor)
+                        eye(lid: lid, anchor: Self.lidAnchor(mood), happy: happy, glance: glance,
+                            shape: character.eyeShape, color: faceColor)
+                    }
+                    if mood == .asleep {
+                        sleepZ(t: t, color: faceColor).offset(x: eyeGap / 2 + 16, y: -1)
+                    }
                 }
             }
             .scaleEffect(bounce * breathe)
@@ -111,14 +130,15 @@ struct IdleFace: View {
     /// cursor. Hover/pet: a happy upward arc (`◠`). Dozing: a heavy drooping lid. Asleep:
     /// a thin flat line. Tap: shut, briefly. The `lid`/`anchor` carry the mood; `happy`
     /// swaps to the arc; `glance` is pre-zeroed by the caller when the eyes are closed.
-    private func eye(lid: CGFloat, anchor: UnitPoint, happy: Bool, glance: CGSize) -> some View {
+    private func eye(lid: CGFloat, anchor: UnitPoint, happy: Bool, glance: CGSize,
+                     shape: EyeShapeKind, color: Color) -> some View {
         ZStack {
             if happy {
                 HappyEyeArc()
-                    .stroke(.white, style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
+                    .stroke(color, style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
             } else {
-                Capsule()
-                    .fill(.white)
+                eyeBase(shape)
+                    .fill(color)
                     .scaleEffect(x: 1, y: lid, anchor: anchor)
             }
         }
@@ -127,12 +147,31 @@ struct IdleFace: View {
         .animation(Motion.reduceMotion ? nil : .easeInOut(duration: 0.14), value: happy)
     }
 
-    /// A small "z" rising and fading beside the sleeping face. Pure from `t`.
-    private func sleepZ(t: TimeInterval) -> some View {
+    /// The parametric eye silhouette per character (type-erased so the switch composes).
+    private func eyeBase(_ shape: EyeShapeKind) -> AnyShape {
+        switch shape {
+        case .capsule: return AnyShape(Capsule())
+        case .round:   return AnyShape(Circle())
+        case .rect:    return AnyShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
+        }
+    }
+
+    /// Final eye colour: the user override wins, else the character's own per-mood/base
+    /// tint, else white.
+    private func resolvedColor(for state: FaceState, character: Character) -> Color {
+        switch settings.idleFaceColor {
+        case .character: return character.colorHex(for: state).flatMap(Color.hexOrNil) ?? .white
+        case .accent:    return Island.accent
+        default:         return settings.idleFaceColor.hex.flatMap(Color.hexOrNil) ?? .white
+        }
+    }
+
+    /// A small "z" rising and fading beside the sleeping (parametric) face. Pure from `t`.
+    private func sleepZ(t: TimeInterval, color: Color) -> some View {
         let p = t.truncatingRemainder(dividingBy: 2.4) / 2.4    // 0…1 loop
         return Text("z")
             .font(.system(size: 8, weight: .bold, design: .rounded))
-            .foregroundStyle(.white.opacity(sin(p * .pi) * 0.65))
+            .foregroundStyle(color.opacity(sin(p * .pi) * 0.65))
             .offset(y: -CGFloat(p) * 7)
     }
 

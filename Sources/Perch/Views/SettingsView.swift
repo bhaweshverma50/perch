@@ -297,6 +297,28 @@ private struct AppearancePanel: View {
             ToggleRow("Enable notch mirror", isOn: $settings.mirrorEnabled)
             PickerRow("Mirror shape", selection: $settings.mirrorShape)
             ToggleRow("Cool face animation while idle", isOn: $settings.idleFaceEnabled)
+            SettingsRow("Character") {
+                Menu {
+                    ForEach(Character.builtIns) { c in
+                        Button {
+                            settings.activeCharacterID = c.id
+                        } label: {
+                            if c.id == settings.activeCharacterID {
+                                Label(c.name, systemImage: "checkmark")
+                            } else {
+                                Text(c.name)
+                            }
+                        }
+                    }
+                } label: {
+                    MenuLabel(text: settings.activeCharacter.name)
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .tint(Island.accent)
+            }
+            PickerRow("Eye colour", selection: $settings.idleFaceColor)
             SliderRow("Eye spacing", value: $settings.idleFaceEyeGap, in: 30...90) { "\(Int($0))" }
         }
     }

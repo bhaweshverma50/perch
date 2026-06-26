@@ -63,7 +63,16 @@ characters.
 - **Phase 0 — instant wins (APPROVED, building now):** closer eyes + gap slider · expression
   set · idle mood-drift (alert→relaxed→dozing→sleeping+zzz) · hover-back-and-forth to pet.
   All inside today's 20pt chin, no architecture change.
-- **Phase 1 — engine refactor + 2-4 named characters** (capsule / owl / cat / robot) + Settings picker.
+- **Phase 1 — DONE: unified `Character` engine + roster + colors.** One Codable `Character`
+  (in `Character.swift`) with two render engines behind `engine`:
+  - `.parametric` — drawn eye Shapes, now with `eyeShape` (capsule/round/rect): Perch, Pip, Bolt.
+  - `.text` — a kaomoji string per `FaceState` (frame-swap, face+arms as glyphs): Neko, Hugo,
+    Flex, Shrug, Bear, Stare. Font-render spike confirmed macOS SF+fallback draws the whole
+    kaomoji keyboard with no tofu.
+  Shared `FaceState` (idle/happy/sleepy/asleep/boop/pet) resolved by one pure
+  `IdleFace.faceState(...)`. Per-character `tint` + `moodTint` + a user "Eye colour" override
+  (`IdleFaceColor`). Settings: Character picker + Eye-colour picker; preview tracks both.
+  `activeCharacterID` persisted. All pure logic unit-tested (`CharacterTests`).
 - **Phase 2 — Tier-1 customization** sliders (color/shape/gap/size) saved as Codable customs.
 - **Phase 3 — conservative context reactions** (wire `AVActivityMonitor` — not currently
   observed; privacy gaze, focus-end celebration, charger sparkle) + passive boop-streak bond

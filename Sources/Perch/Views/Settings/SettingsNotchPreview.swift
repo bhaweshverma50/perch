@@ -219,14 +219,35 @@ struct SettingsNotchPreview: View {
     @ViewBuilder
     private var idle: some View {
         if settings.idleFaceEnabled {
-            // Track the live "Eye spacing" setting (scaled to this mini notch) so the
-            // preview reflects the slider as it drags. 26pt here ≈ the 56pt default live.
-            HStack(spacing: settings.idleFaceEyeGap * (26.0 / 56.0)) {
-                Capsule().fill(.white).frame(width: 9, height: 11)
-                Capsule().fill(.white).frame(width: 9, height: 11)
+            let c = settings.activeCharacter
+            let color = previewColor(c)
+            if c.engine == .text {
+                // Kaomoji characters: show the idle frame (face + arms as glyphs).
+                Text(c.frame(for: .idle))
+                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    .foregroundStyle(color)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                    .frame(maxWidth: 260)
+            } else {
+                // Parametric eyes; spacing tracks the live "Eye spacing" slider (scaled to
+                // this mini notch — 26pt here ≈ the 56pt default live).
+                HStack(spacing: settings.idleFaceEyeGap * (26.0 / 56.0)) {
+                    Capsule().fill(color).frame(width: 9, height: 11)
+                    Capsule().fill(color).frame(width: 9, height: 11)
+                }
             }
         } else {
             Color.clear
+        }
+    }
+
+    /// Mirror IdleFace's colour resolution so the preview matches the live notch.
+    private func previewColor(_ c: Character) -> Color {
+        switch settings.idleFaceColor {
+        case .character: return c.colorHex(for: .idle).flatMap(Color.hexOrNil) ?? .white
+        case .accent:    return Island.accent
+        default:         return settings.idleFaceColor.hex.flatMap(Color.hexOrNil) ?? .white
         }
     }
 
