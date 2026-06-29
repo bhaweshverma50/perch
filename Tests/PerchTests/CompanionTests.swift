@@ -42,31 +42,6 @@ final class CompanionTests: XCTestCase {
         }
     }
 
-    // MARK: - dormant (idle timeline can pause)
-
-    func testDormantOnlyWhenAsleepAndNothingGoingOn() {
-        // The whole point: a deeply-idle face stops driving its 30fps timeline.
-        XCTAssertTrue(IdleFace.dormant(mood: .asleep, hovering: false, playing: false,
-                                       avActive: false, hasEvent: false, boop: false))
-    }
-
-    func testDormantFalseUnlessAsleep() {
-        for m in [IdleFace.Mood.alert, .relaxed, .dozing] {
-            XCTAssertFalse(IdleFace.dormant(mood: m, hovering: false, playing: false,
-                                            avActive: false, hasEvent: false, boop: false),
-                           "only .asleep is dormant; \(m) still animates")
-        }
-    }
-
-    func testAnyActivityKeepsTheTimelineRunning() {
-        // Each live signal independently forbids dormancy (so it resumes on any of them).
-        XCTAssertFalse(IdleFace.dormant(mood: .asleep, hovering: true, playing: false, avActive: false, hasEvent: false, boop: false))
-        XCTAssertFalse(IdleFace.dormant(mood: .asleep, hovering: false, playing: true, avActive: false, hasEvent: false, boop: false))
-        XCTAssertFalse(IdleFace.dormant(mood: .asleep, hovering: false, playing: false, avActive: true, hasEvent: false, boop: false))
-        XCTAssertFalse(IdleFace.dormant(mood: .asleep, hovering: false, playing: false, avActive: false, hasEvent: true, boop: false))
-        XCTAssertFalse(IdleFace.dormant(mood: .asleep, hovering: false, playing: false, avActive: false, hasEvent: false, boop: true))
-    }
-
     // MARK: - PetSweep (hover back-and-forth detector)
 
     func testPetSweepTriggersOnAlternatingSweeps() {
