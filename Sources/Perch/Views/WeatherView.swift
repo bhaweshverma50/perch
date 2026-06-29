@@ -60,34 +60,33 @@ struct WeatherTile: View {
     private var unitSymbol: String { AppSettings.shared.weatherUnit.symbol }
 
     private func reading(_ now: WeatherNow) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Spacer(minLength: 6)
-            // Hero: condition glyph + big temperature, vertically centred in the column.
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
+        VStack(alignment: .leading, spacing: 4) {
+            // Hero: condition glyph + big temperature.
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: now.condition.symbol(isDay: now.isDay))
-                    .font(.system(size: 36))
+                    .font(.system(size: 28))
                     .symbolRenderingMode(.multicolor)
-                    .frame(width: 40, alignment: .leading)
+                    .frame(width: 32, alignment: .leading)
                     .accessibilityHidden(true)
 
                 HStack(alignment: .firstTextBaseline, spacing: 1) {
                     Text("\(Int(now.temperature.rounded()))")
-                        .font(.system(size: 38, weight: .bold, design: .rounded))
+                        .font(.system(size: 30, weight: .bold, design: .rounded))
                     Text(unitSymbol)
-                        .font(.system(size: 17, weight: .semibold, design: .rounded))
+                        .font(.system(size: 15, weight: .semibold, design: .rounded))
                         .foregroundStyle(Island.secondary)
                 }
             }
 
             Text(now.condition.label)
-                .font(.system(size: 13, weight: .medium))
+                .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(Island.primary)
                 .lineLimit(1)
 
-            Spacer(minLength: 6)
             footnote(now)
+            Spacer(minLength: 4)
             if !now.hourly.isEmpty {
-                Divider().overlay(Island.hairline).padding(.vertical, 1)
+                Divider().overlay(Island.hairline)
                 hourlyStrip(now.hourly)   // fills the bottom of the column
             }
         }
@@ -98,15 +97,15 @@ struct WeatherTile: View {
     private func hourlyStrip(_ hours: [HourForecast]) -> some View {
         HStack(spacing: 0) {
             ForEach(hours.prefix(4)) { h in
-                VStack(spacing: 3) {
+                VStack(spacing: 2) {
                     Text(h.date.formatted(.dateTime.hour()))
                         .font(.system(size: 9, weight: .medium))
                         .foregroundStyle(Island.tertiary)
                     Image(systemName: h.condition.symbol(isDay: h.isDay))
-                        .font(.system(size: 13))
+                        .font(.system(size: 12))
                         .symbolRenderingMode(.multicolor)
                     Text("\(Int(h.temperature.rounded()))°")
-                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
                         .foregroundStyle(Island.secondary)
                 }
                 .frame(maxWidth: .infinity)
