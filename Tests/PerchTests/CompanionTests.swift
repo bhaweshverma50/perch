@@ -86,4 +86,27 @@ final class CompanionTests: XCTestCase {
         XCTAssertFalse(s.add(5))
         XCTAssertTrue(s.add(-5))
     }
+
+    // MARK: - BoopStreak (over-tapping → irritated)
+
+    func testBoopStreakFiresOnFastTaps() {
+        var b = BoopStreak(need: 3, window: 0.6)
+        XCTAssertFalse(b.tap(at: 0.0))
+        XCTAssertFalse(b.tap(at: 0.2))
+        XCTAssertTrue(b.tap(at: 0.4))    // 3rd fast tap → irritated
+    }
+    func testBoopStreakIgnoresSlowTaps() {
+        var b = BoopStreak(need: 3, window: 0.6)
+        XCTAssertFalse(b.tap(at: 0.0))
+        XCTAssertFalse(b.tap(at: 1.0))   // gap > window → resets the streak
+        XCTAssertFalse(b.tap(at: 2.0))
+    }
+    func testBoopStreakResetsAfterFiring() {
+        var b = BoopStreak(need: 3, window: 0.6)
+        _ = b.tap(at: 0.0); _ = b.tap(at: 0.2)
+        XCTAssertTrue(b.tap(at: 0.4))    // first fire
+        XCTAssertFalse(b.tap(at: 0.6))   // clean slate — needs a fresh streak
+        XCTAssertFalse(b.tap(at: 0.8))
+        XCTAssertTrue(b.tap(at: 1.0))
+    }
 }

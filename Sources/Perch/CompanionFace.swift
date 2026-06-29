@@ -62,6 +62,29 @@ final class FaceMotor {
     }
 }
 
+/// Counts rapid taps to detect "stop poking me" spam. Fires once when `need` taps land
+/// within `window` of each other, then resets — so over-tapping earns a self-limiting
+/// irritated reaction instead of endless surprise. Pure, like `SwipeAccumulator`.
+struct BoopStreak {
+    let need: Int
+    let window: TimeInterval
+    private var count = 0
+    private var last: TimeInterval = -.greatestFiniteMagnitude
+
+    init(need: Int = 3, window: TimeInterval = 0.6) {
+        self.need = need
+        self.window = window
+    }
+
+    /// Register a tap at time `t`; returns true the moment a fast streak hits `need`.
+    mutating func tap(at t: TimeInterval) -> Bool {
+        count = (t - last <= window) ? count + 1 : 1
+        last = t
+        if count >= need { count = 0; return true }
+        return false
+    }
+}
+
 /// Detects the "pet me" gesture: a cursor sweeping back and forth across the chin.
 /// Fed the per-tick horizontal delta (no global monitor — same data the TimelineView
 /// already samples). Counts direction reversals of significant movement; fires once

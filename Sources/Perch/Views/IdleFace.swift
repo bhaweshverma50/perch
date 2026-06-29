@@ -22,12 +22,16 @@ struct IdleFace: View {
     let lipHeight: CGFloat
     /// Music presence drives a little sway + a ♪ accent when the face is awake.
     @ObservedObject var media: MediaBridge
+    /// Mic/cam in use → an "aware" watching look (privacy awareness).
+    @ObservedObject var av: AVActivityMonitor
 
     @ObservedObject private var settings = AppSettings.shared
     @State private var hovering = false
     @State private var boop = false               // tap → surprised
     @State private var bounce: CGFloat = 1
     @State private var motor = FaceMotor()
+    @State private var boopStreak = BoopStreak()
+    @State private var irritatedUntil: TimeInterval = 0   // tap-spam → brief irritation
 
     private let maxGlance: CGFloat = 3
     private let bezelGap: CGFloat = 6             // room above the eyes for brows / accents
@@ -45,33 +49,48 @@ struct IdleFace: View {
 
             let mood = Motion.reduceMotion ? Mood.alert : Self.mood(idleSeconds: frame.idleSeconds)
             let petting = frame.petting && !Motion.reduceMotion
-            let state = Self.faceState(mood: mood, hovering: hovering, boop: boop, petting: petting)
+            let baseState = Self.faceState(mood: mood, hovering: hovering, boop: boop, petting: petting)
+            // Context overrides: tap-spam → irritated (wins); else mic/cam live → aware.
+            let aware = av.isActive && (baseState == .idle || baseState == .sleepy || baseState == .asleep)
+            let irritated = t < irritatedUntil
+            let state: FaceState = irritated ? .irritated : (aware ? .aware : baseState)
+
             let awake = mood == .alert || mood == .relaxed
             let playing = media.isPlaying && settings.showMusicLiveActivity
             let blink = Motion.reduceMotion ? 1.0 : Self.blinkScale(at: t)
-            let lid = Self.lidScale(blink: blink, mood: mood, boop: boop)
-            let color = resolvedColor(for: state)
-            let glance: CGSize = (Motion.reduceMotion || boop || state == .happy || state == .pet || !awake)
-                ? .zero
-                : Self.eyeOffset(cursor: cursor, center: notchCenter, max: maxGlance)
+            let lid: CGFloat = {
+                switch state {
+                case .aware:     return 1.0           // wide, watching
+                case .irritated: return 0.34          // narrowed
+                default:         return Self.lidScale(blink: blink, mood: mood, boop: boop)
+                }
+            }()
+            let color = state == .irritated ? Self.angryColor : resolvedColor(for: state)
+            let glance: CGSize = {
+                if Motion.reduceMotion { return .zero }
+                if state == .aware { return CGSize(width: CGFloat(sin(t * .pi * 2 / 2.2)) * 2.2, height: 0) } // scan
+                if boop || state == .happy || state == .pet || state == .irritated || !awake { return .zero }
+                return Self.eyeOffset(cursor: cursor, center: notchCenter, max: maxGlance)
+            }()
 
             // Whole-face ambient motion (all zero under Reduce Motion — timeline paused).
             let nodY: CGFloat = mood == .dozing ? CGFloat(sin(t * .pi * 2 / 3.0)) * 1.5 : 0
             let breathe: CGFloat = mood == .asleep ? 1 + CGFloat(sin(t * .pi * 2 / 4.0)) * 0.04 : 1
-            let wiggleX: CGFloat = petting ? CGFloat(sin(t * .pi * 2 / 0.22)) * 2 : 0
+            let wiggleX: CGFloat = (petting && !irritated) ? CGFloat(sin(t * .pi * 2 / 0.22)) * 2 : 0
+            let shakeX: CGFloat = (state == .irritated && !Motion.reduceMotion) ? CGFloat(sin(t * .pi * 2 / 0.08)) * 1.6 : 0
             let musicSway: CGFloat = (playing && awake && state == .idle) ? CGFloat(sin(t * .pi * 2 / 0.5)) * 2 : 0
 
             ZStack {
                 HStack(spacing: eyeGap) {
-                    eye(state: state, lid: lid, glance: glance, color: color, t: t)
-                    eye(state: state, lid: lid, glance: glance, color: color, t: t)
+                    eye(state: state, side: -1, lid: lid, glance: glance, color: color, t: t)
+                    eye(state: state, side: 1, lid: lid, glance: glance, color: color, t: t)
                 }
                 .scaleEffect(bounce * breathe)
-                .offset(x: wiggleX + musicSway, y: nodY)
+                .offset(x: wiggleX + shakeX + musicSway, y: nodY)
                 .animation(Motion.reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.55),
                            value: bounce)
 
-                // Floating accent beside the eyes: ZZZ (sleep) / ♥ (pet) / ! (tap) / ♪ (music).
+                // Floating accent beside the eyes: ZZZ / ♥ / ! / ♪ / 💢 / privacy dot.
                 accent(state: state, playing: playing, t: t)
                     .offset(x: eyeGap / 2 + 20, y: -2)
             }
@@ -88,14 +107,13 @@ struct IdleFace: View {
     // MARK: - One eye (brow + shape + shine)
 
     @ViewBuilder
-    private func eye(state: FaceState, lid: CGFloat, glance: CGSize, color: Color, t: TimeInterval) -> some View {
+    private func eye(state: FaceState, side: CGFloat, lid: CGFloat, glance: CGSize, color: Color, t: TimeInterval) -> some View {
         ZStack {
-            // Raised brow on the surprised (tap) beat.
+            // Brows: raised+flat for surprise (tap), inner-down slant for irritation.
             if state == .boop {
-                Capsule()
-                    .fill(color)
-                    .frame(width: eyeSize.width * 0.9, height: 2.2)
-                    .offset(y: -eyeSize.height * 0.72)
+                brow(color: color, rotation: .zero, y: -eyeSize.height * 0.72)
+            } else if state == .irritated {
+                brow(color: color, rotation: .degrees(Double(side) * 20), y: -eyeSize.height * 0.6)
             }
 
             switch state {
@@ -107,10 +125,8 @@ struct IdleFace: View {
                 ZStack(alignment: .topTrailing) {
                     eyeBase(character.eyeShape)
                         .fill(color)
-                        .scaleEffect(x: state == .boop ? 1.12 : 1, y: lid,
-                                     anchor: character.eyeShape == .rect && mood(of: state) == .dozing ? .bottom : .center)
-                    // Shine: a tiny highlight that reads as a lively pupil-glint. Hidden
-                    // when the eye is squinted shut (sleep) so it doesn't float on a line.
+                        .scaleEffect(x: (state == .boop || state == .aware) ? 1.1 : 1, y: lid, anchor: .center)
+                    // Shine: a lively glint; hidden when the eye is squinted to a line.
                     if lid > 0.5 {
                         Circle().fill(.white.opacity(0.9))
                             .frame(width: 2.4, height: 2.4)
@@ -124,9 +140,11 @@ struct IdleFace: View {
         .animation(Motion.reduceMotion ? nil : .easeInOut(duration: 0.14), value: state)
     }
 
-    /// Mood implied by an expression (for the dozing lid anchor) — small helper.
-    private func mood(of state: FaceState) -> Mood {
-        switch state { case .sleepy: return .dozing; case .asleep: return .asleep; default: return .alert }
+    private func brow(color: Color, rotation: Angle, y: CGFloat) -> some View {
+        Capsule().fill(color)
+            .frame(width: eyeSize.width * 0.95, height: 2.4)
+            .rotationEffect(rotation)
+            .offset(y: y)
     }
 
     private func eyeBase(_ shape: EyeShapeKind) -> AnyShape {
@@ -145,6 +163,15 @@ struct IdleFace: View {
             sleepZ(t: t)
         } else if state == .pet {
             floatSymbol("♥", color: Self.heartColor, t: t, size: 11)
+        } else if state == .irritated {
+            Text("💢").font(.system(size: 11)).offset(y: -3)
+        } else if state == .aware {
+            // Recording-style dot: red for camera, amber for mic-only; gently pulsing.
+            Circle()
+                .fill(av.camActive ? Color(red: 1, green: 0.23, blue: 0.19) : Color(red: 1, green: 0.7, blue: 0.2))
+                .frame(width: 5, height: 5)
+                .opacity(Motion.reduceMotion ? 1 : 0.55 + 0.45 * sin(t * .pi * 2 / 1.2))
+                .offset(y: -2)
         } else if state == .boop {
             Text("!").font(.system(size: 12, weight: .heavy, design: .rounded))
                 .foregroundStyle(Island.accent)
@@ -190,6 +217,7 @@ struct IdleFace: View {
     }
 
     static let heartColor = Color(red: 1.0, green: 0.42, blue: 0.62)
+    static let angryColor = Color(red: 1.0, green: 0.40, blue: 0.35)
 
     // MARK: - Eye geometry per mood (pure)
 
@@ -204,8 +232,11 @@ struct IdleFace: View {
 
     // MARK: - Interaction
 
-    /// Tap → a surprised beat: brows up + "!" + a small recoil bounce.
+    /// Tap → a surprised beat (brows up + "!" + recoil). Spamming taps tips into a brief
+    /// irritated glare instead — self-limiting, so over-poking gets boring not rewarding.
     private func react() {
+        let now = Date().timeIntervalSinceReferenceDate
+        if boopStreak.tap(at: now) { irritatedUntil = now + 1.6 }
         boop = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { boop = false }
         guard !Motion.reduceMotion else { return }

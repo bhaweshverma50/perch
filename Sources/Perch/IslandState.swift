@@ -64,6 +64,8 @@ final class IslandState: ObservableObject {
     let power = PowerMonitor()
     let lyrics = LyricsService()
     let weather = WeatherModel()
+    /// Mic/cam in-use (privacy awareness) — drives the idle face's "aware" look.
+    let av = AVActivityMonitor()
 
     /// Rail membership honors the user's module toggles. The mirror lives in the media
     /// dashboard now, so the `.cam` tab is dropped from the top bar; the shelf drops
@@ -188,6 +190,7 @@ final class IslandState: ObservableObject {
         media.startAmbientPolling()
         hud.start()
         power.start()
+        av.start()
         // Brightness rides the SAME media-key tap as volume (one interceptor). The
         // tap-thread predicate must NOT read @MainActor state: brightnessShouldSwallow
         // is just a lock read via canControlNow(), which already folds in capability

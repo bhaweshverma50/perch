@@ -10,6 +10,8 @@ import CoreGraphics
 /// The resolved expression for one frame.
 enum FaceState: String, Codable, CaseIterable, Sendable {
     case idle, happy, sleepy, asleep, boop, pet
+    /// Externally driven (not from mood/interaction): mic/cam live, and tap-spam.
+    case aware, irritated
 }
 
 /// Parametric eye silhouette.
