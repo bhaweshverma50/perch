@@ -14,6 +14,10 @@ struct CompactNowPlaying: View {
     @ObservedObject var hud: HUDMonitor
     @ObservedObject var brightness: BrightnessController
     @ObservedObject var power: PowerMonitor
+    /// Real audio for the EQ bars. Held directly (nested `@Published`s don't propagate
+    /// through `state`) so the visualizer refreshes on live levels; falls back to the
+    /// sim while `hasLiveAudio` is false.
+    @ObservedObject var audio: AudioLevelMonitor
     let notchWidth: CGFloat
     var mediaPresent: Bool
     /// True during the brief post-track-change window: the title flashes in the under-
@@ -34,7 +38,7 @@ struct CompactNowPlaying: View {
                 Color.clear.frame(width: notchWidth, height: 1)   // ← hardware notch
                 // Right wing — EQ tight against the notch's right shoulder.
                 if mediaPresent {
-                    EQBars(animating: media.isPlaying)
+                    EQBars(animating: media.isPlaying, audio: audio)
                         .padding(.leading, 6)
                 }
             }
@@ -305,6 +309,10 @@ struct CompactArtwork: View {
 /// (static medium bars).
 struct EQBars: View {
     var animating: Bool
+    /// Real audio. When `hasLiveAudio`, the four bars track FFT bands; otherwise the
+    /// existing sim drives them. Held directly so the live path refreshes (nested
+    /// `@Published`s don't propagate through `state`).
+    @ObservedObject var audio: AudioLevelMonitor
 
     // Sizing/spacing constants so the visualizer reads as deliberate, not ad-hoc —
     // balanced against the 26pt art on the opposite shoulder.
@@ -313,18 +321,36 @@ struct EQBars: View {
     private static let maxHeight: CGFloat = 15
     private static let restHeight: CGFloat = 3
 
+    /// Four bars span the 8 log-spaced bands — lower-mid, mid, upper-mid, high — so
+    /// the visualizer leans on the musically busy middle rather than the sub-bass /
+    /// air extremes (which barely move on most output).
+    private static let bandIndices = [1, 3, 4, 6]
+
     var body: some View {
         if Motion.reduceMotion {
-            // Static, gently staggered bars — no pulsing for vestibular-sensitive users.
+            // Static, gently staggered bars — no pulsing for vestibular-sensitive users
+            // (no reaction to real audio under Reduce Motion either).
             bars { bar in 6 + CGFloat(bar % 2) * 4 }
+        } else if animating, audio.hasLiveAudio {
+            // Live path: heights come straight from the FFT bands. Observing `audio`
+            // drives the refresh (no TimelineView needed — buffers arrive ~continuously).
+            bars { bar in liveHeight(bar: bar) }
         } else {
-            // 30fps: the eased waveform reads as fluid at a quarter of the display-rate
-            // redraw cost (this runs whenever music plays). Paused → bars hold at rest.
+            // Sim path — unchanged. 30fps: the eased waveform reads as fluid at a quarter
+            // of the display-rate redraw cost. Paused → bars hold at rest.
             TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !animating)) { ctx in
                 let t = ctx.date.timeIntervalSinceReferenceDate
                 bars { bar in animating ? barHeight(t: t, bar: bar) : Self.restHeight }
             }
         }
+    }
+
+    /// Map one of the four bars onto its band magnitude (0…1), scaled into the same
+    /// restHeight…maxHeight range the sim uses so the live and sim looks match.
+    private func liveHeight(bar: Int) -> CGFloat {
+        let idx = Self.bandIndices[bar]
+        let mag = idx < audio.bands.count ? CGFloat(audio.bands[idx]) : 0
+        return Self.restHeight + (Self.maxHeight - Self.restHeight) * min(1, max(0, mag))
     }
 
     private func bars(_ height: @escaping (Int) -> CGFloat) -> some View {

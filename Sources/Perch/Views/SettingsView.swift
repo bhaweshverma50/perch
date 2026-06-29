@@ -292,6 +292,9 @@ private struct AppearancePanel: View {
             ToggleRow("Coloured spectrogram", isOn: $settings.colouredSpectrogram)
             ToggleRow("Player tinting", isOn: $settings.playerTinting)
             ToggleRow("Blur behind album art", isOn: $settings.blurBehindArt)
+            // Drives the EQ bars, hull glow, and face from real output levels (read via
+            // the Screen-Recording permission Perch already holds — nothing is recorded).
+            ToggleRow("Audio-reactive visuals", isOn: $settings.audioReactiveEnabled)
             PickerRow("Slider colour", selection: $settings.sliderColour)
         }
 

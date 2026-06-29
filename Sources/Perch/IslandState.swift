@@ -74,6 +74,8 @@ final class IslandState: ObservableObject {
     let power = PowerMonitor()
     let lyrics = LyricsService()
     let weather = WeatherModel()
+    /// Audio-reactive capture (SCStream loopback) — gated to opted-in + playing.
+    let audio = AudioLevelMonitor()
     /// Mic/cam in-use (privacy awareness) — drives the idle face's "aware" look.
     let av = AVActivityMonitor()
 
@@ -124,7 +126,7 @@ final class IslandState: ObservableObject {
     init() {
         // Delegate all Combine wiring to the coordinator.
         observers.bind(
-            state: self, settings: settings, media: media,
+            state: self, settings: settings, media: media, audio: audio,
             pomodoro: pomodoro, clipboard: clipboard, hud: hud,
             brightness: brightness, power: power, today: today,
             weather: weather, lyrics: lyrics, menuBar: menuBar
