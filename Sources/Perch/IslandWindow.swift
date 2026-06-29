@@ -73,7 +73,7 @@ final class IslandWindowController {
                          dashCalendar: state.dashWantsCalendar,
                          dashWeather: state.dashWantsWeather,
                          dashMirror: state.dashWantsMirror,
-                         idleFace: state.settings.notchFaceActive,
+                         idleFace: state.settings.idleFaceEnabled,
                          compactSlot: state.compactNeedsSlot,
                          screenWidth: geometry.screen.width)
     }
@@ -85,7 +85,7 @@ final class IslandWindowController {
     /// transparent margin stays click-through.
     private var restingPanelRect: CGRect {
         let idle = metrics.hullSize(phase: .idle, tab: state.tab,
-                                    idleFace: state.settings.notchFaceActive)
+                                    idleFace: state.settings.idleFaceEnabled)
         let compact = metrics.hullSize(phase: .compact, tab: .media, mediaActive: true,
                                        compactSlot: true, screenWidth: geometry.screen.width)
         let hull = CGSize(width: max(idle.width, compact.width),

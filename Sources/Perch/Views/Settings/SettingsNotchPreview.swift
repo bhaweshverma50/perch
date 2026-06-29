@@ -221,24 +221,23 @@ struct SettingsNotchPreview: View {
         if settings.idleFaceEnabled {
             let c = settings.activeCharacter
             let color = previewColor(c)
-            if c.engine == .text {
-                // Kaomoji characters: show the idle frame (face + arms as glyphs).
-                Text(c.frame(for: .idle))
-                    .font(.system(size: 13, weight: .semibold, design: .rounded))
-                    .foregroundStyle(color)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.5)
-                    .frame(maxWidth: 260)
-            } else {
-                // Parametric eyes; spacing tracks the live "Eye spacing" slider (scaled to
-                // this mini notch — 26pt here ≈ the 56pt default live).
-                HStack(spacing: settings.idleFaceEyeGap * (26.0 / 56.0)) {
-                    Capsule().fill(color).frame(width: 9, height: 11)
-                    Capsule().fill(color).frame(width: 9, height: 11)
-                }
+            // The chosen character's eyes; spacing tracks the live "Eye spacing" slider
+            // (scaled to this mini notch — 26pt here ≈ the 56pt default live).
+            HStack(spacing: settings.idleFaceEyeGap * (26.0 / 56.0)) {
+                previewEye(c, color); previewEye(c, color)
             }
         } else {
             Color.clear
+        }
+    }
+
+    @ViewBuilder
+    private func previewEye(_ c: Character, _ color: Color) -> some View {
+        let w = c.eyeW * 0.8, h = c.eyeH * 0.8
+        switch c.eyeShape {
+        case .capsule: Capsule().fill(color).frame(width: w, height: h)
+        case .round:   Circle().fill(color).frame(width: w, height: h)
+        case .rect:    RoundedRectangle(cornerRadius: 2, style: .continuous).fill(color).frame(width: w, height: h)
         }
     }
 

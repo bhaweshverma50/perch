@@ -69,15 +69,9 @@ final class AppSettings: ObservableObject {
     @Published var activeCharacterID: String { didSet { save(activeCharacterID, "activeCharacterID") } }
     /// User colour override for the idle face. `.character` keeps each one's own palette.
     @Published var idleFaceColor: IdleFaceColor { didSet { save(idleFaceColor.rawValue, "idleFaceColor") } }
-    /// Roaming pixel pet that walks the menu bar (separate overlay window). Beta.
-    @Published var petEnabled: Bool { didSet { save(petEnabled, "petEnabled") } }
 
     /// The resolved active character (falls back to Perch). Plain lookup, no #Predicate.
     var activeCharacter: Character { Character.builtIn(activeCharacterID) ?? .perch }
-
-    /// The in-notch eyes show only when enabled AND the roaming pet isn't taking over
-    /// the notch — the pet replaces the face, so the two never appear together.
-    var notchFaceActive: Bool { idleFaceEnabled && !petEnabled }
 
     // MARK: - Media
     @Published var showMusicLiveActivity: Bool { didSet { save(showMusicLiveActivity, "showMusicLiveActivity") } }
@@ -196,7 +190,6 @@ final class AppSettings: ObservableObject {
         idleFaceEyeGap = defaults.object(forKey: "idleFaceEyeGap") as? Double ?? 56
         activeCharacterID = defaults.string(forKey: "activeCharacterID") ?? "perch"
         idleFaceColor = Self.readEnum(defaults, "idleFaceColor", .character)
-        petEnabled = defaults.object(forKey: "petEnabled") as? Bool ?? true   // beta: on so it's seen; flip before release
 
         // Media
         showMusicLiveActivity = defaults.object(forKey: "showMusicLiveActivity") as? Bool ?? true

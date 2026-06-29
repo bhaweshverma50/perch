@@ -1,11 +1,11 @@
 import XCTest
 @testable import Perch
 
-/// The unified Character model + the pure decisions that drive both render engines
-/// (parametric shapes and text/kaomoji). Same deterministic style as the rest.
+/// The parametric character model + the pure expression resolution. Deterministic,
+/// unit-tested — same house style as the rest.
 final class CharacterTests: XCTestCase {
 
-    // MARK: - faceState resolution (shared by both engines)
+    // MARK: - faceState resolution
 
     func testFaceStateBoopWinsOverEverything() {
         XCTAssertEqual(IdleFace.faceState(mood: .asleep, hovering: true, boop: true, petting: true), .boop)
@@ -23,43 +23,25 @@ final class CharacterTests: XCTestCase {
         XCTAssertEqual(IdleFace.faceState(mood: .alert,   hovering: false, boop: false, petting: false), .idle)
     }
 
-    // MARK: - frame(for:) — kaomoji per state, falling back to idle
-
-    func testFrameFallsBackToIdle() {
-        let c = Character(id: "x", name: "X", engine: .text, faces: ["idle": "(o o)"])
-        XCTAssertEqual(c.frame(for: .happy), "(o o)")   // no happy frame → idle
-        XCTAssertEqual(c.frame(for: .idle), "(o o)")
-    }
-    func testFrameUsesStateSpecificWhenPresent() {
-        let c = Character(id: "x", name: "X", engine: .text, faces: ["idle": "(o o)", "happy": "(^ ^)"])
-        XCTAssertEqual(c.frame(for: .happy), "(^ ^)")
-    }
-    func testFrameDefaultWhenNoFaces() {
-        let c = Character(id: "x", name: "X", engine: .text)
-        XCTAssertEqual(c.frame(for: .idle), "• •")      // never empty
-    }
-
-    // MARK: - colorHex(for:) — per-mood override, else base tint, else nil (white)
+    // MARK: - colour resolution
 
     func testColorHexMoodOverrideWins() {
-        let c = Character(id: "x", name: "X", engine: .parametric, tint: "#FFFFFF", moodTint: ["asleep": "#3A7BFF"])
+        let c = Character(id: "x", name: "X", tint: "#FFFFFF", moodTint: ["asleep": "#3A7BFF"])
         XCTAssertEqual(c.colorHex(for: .asleep), "#3A7BFF")
         XCTAssertEqual(c.colorHex(for: .happy), "#FFFFFF")
     }
     func testColorHexNilWhenUntinted() {
-        let c = Character(id: "x", name: "X", engine: .parametric)
+        let c = Character(id: "x", name: "X")
         XCTAssertNil(c.colorHex(for: .idle))
     }
 
-    // MARK: - built-in roster sanity
+    // MARK: - roster
 
-    func testBuiltInLookup() {
+    func testBuiltInLookupAndDistinctShapes() {
         XCTAssertEqual(Character.builtIn("perch")?.name, "Perch")
         XCTAssertNil(Character.builtIn("does-not-exist"))
-    }
-    func testEveryTextCharacterHasAnIdleFrame() {
-        for c in Character.builtIns where c.engine == .text {
-            XCTAssertNotEqual(c.frame(for: .idle), "• •", "\(c.id) is missing an idle kaomoji")
-        }
+        // The three built-ins must be visually distinct (no twin characters).
+        let shapes = Set(Character.builtIns.map { "\($0.eyeShape)-\($0.eyeW)x\($0.eyeH)" })
+        XCTAssertEqual(shapes.count, Character.builtIns.count, "built-in eyes must each look different")
     }
 }

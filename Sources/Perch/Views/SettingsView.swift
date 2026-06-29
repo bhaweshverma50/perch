@@ -320,8 +320,6 @@ private struct AppearancePanel: View {
             }
             PickerRow("Eye colour", selection: $settings.idleFaceColor)
             SliderRow("Eye spacing", value: $settings.idleFaceEyeGap, in: 30...90) { "\(Int($0))" }
-            ToggleRow("Roaming pet", subtitle: "A pixel pet that walks the menu bar.",
-                      isOn: $settings.petEnabled)
         }
     }
 }

@@ -176,12 +176,6 @@ final class IslandState: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.restingChanged() }
             .store(in: &bag)
-        // The roaming pet replaces the in-notch face (notchFaceActive) — toggling it
-        // flips the chin too, so re-fire the resting path for the same reason.
-        settings.$petEnabled.removeDuplicates().dropFirst()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.restingChanged() }
-            .store(in: &bag)
         // Module toggles can remove the active tab out from under us.
         settings.$enabledTabs
             .receive(on: DispatchQueue.main)

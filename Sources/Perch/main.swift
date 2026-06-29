@@ -8,7 +8,6 @@ import SwiftUI
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var windowController: IslandWindowController?
-    private var petController: PetController?
     private var statusItem: NSStatusItem?
     private var hotKey: HotKey?
     private var settingsHotKey: HotKey?
@@ -33,13 +32,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AppSettings.shared.$showMenuBarIcon
             .receive(on: DispatchQueue.main)
             .sink { [weak self] show in self?.statusItem?.isVisible = show }
-            .store(in: &bag)
-        // Toggling the roaming pet builds/tears down its window (dropFirst: buildIsland
-        // already created it on launch).
-        AppSettings.shared.$petEnabled
-            .dropFirst()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.buildPet() }
             .store(in: &bag)
         hotKey = HotKey { [weak self] in
             Task { @MainActor in self?.state.toggleIsland() }
@@ -76,16 +68,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let controller = IslandWindowController(state: state)
         controller.onScreenChange = { [weak self] in self?.buildIsland() }
         windowController = controller
-        buildPet()   // rebuilds on the same fresh geometry whenever the island does
-    }
-
-    /// (Re)create the roaming pet overlay. No-op (and torn down) when the setting is
-    /// off or sprites are missing — the pet is a separate window from the island.
-    private func buildPet() {
-        petController?.teardown()
-        petController = nil
-        guard AppSettings.shared.petEnabled, let geometry = windowController?.geometry else { return }
-        petController = PetController(geometry: geometry, state: state)
     }
 
     private func syncClipboardPolling(_ enabled: Bool) {

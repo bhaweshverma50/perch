@@ -37,7 +37,7 @@ struct IslandMetrics {
     /// notch, full notch width so it reads as the notch's own lower edge (not a tab).
     /// The notch itself is bezel-occluded — anything drawn inside it is invisible — so
     /// the eyes live in this lip. `idleFaceLip` is its visible height below the notch.
-    static let idleFaceLip: CGFloat = 20
+    static let idleFaceLip: CGFloat = 28
 
     // MARK: - "Home" dashboard (media tab, expanded)
     //
