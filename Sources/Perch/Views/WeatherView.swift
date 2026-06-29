@@ -85,10 +85,33 @@ struct WeatherTile: View {
                 .lineLimit(1)
 
             Spacer(minLength: 6)
-            footnote(now)   // pinned to the bottom of the column
+            footnote(now)
+            if !now.hourly.isEmpty {
+                Divider().overlay(Island.hairline).padding(.vertical, 1)
+                hourlyStrip(now.hourly)   // fills the bottom of the column
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
+    }
+
+    /// A compact next-few-hours strip: hour · glyph · temp, evenly spread.
+    private func hourlyStrip(_ hours: [HourForecast]) -> some View {
+        HStack(spacing: 0) {
+            ForEach(hours.prefix(4)) { h in
+                VStack(spacing: 3) {
+                    Text(h.date.formatted(.dateTime.hour()))
+                        .font(.system(size: 9, weight: .medium))
+                        .foregroundStyle(Island.tertiary)
+                    Image(systemName: h.condition.symbol(isDay: h.isDay))
+                        .font(.system(size: 13))
+                        .symbolRenderingMode(.multicolor)
+                    Text("\(Int(h.temperature.rounded()))°")
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .foregroundStyle(Island.secondary)
+                }
+                .frame(maxWidth: .infinity)
+            }
+        }
     }
 
     /// High/low (omitted gracefully when missing) + wind, in the faintest hierarchy.

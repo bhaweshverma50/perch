@@ -89,6 +89,17 @@ struct WeatherNow: Equatable {
     let windKph: Double
     /// Meteorological wind direction (degrees the wind comes FROM); drives rain slant.
     let windFromDegrees: Double
+    /// The next few hours for the tile's forecast strip.
+    var hourly: [HourForecast] = []
+}
+
+/// One upcoming hour for the tile's forecast strip.
+struct HourForecast: Equatable, Identifiable {
+    let date: Date
+    let temperature: Double
+    let condition: WeatherCondition
+    let isDay: Bool
+    var id: TimeInterval { date.timeIntervalSince1970 }
 }
 
 /// Fetches current weather from Open-Meteo (free, no key, no auth — like LRCLIB) for
@@ -202,11 +213,12 @@ final class WeatherModel: NSObject, ObservableObject {
             .init(name: "latitude", value: String(lat)),
             .init(name: "longitude", value: String(lon)),
             .init(name: "current", value: "temperature_2m,weather_code,is_day,wind_speed_10m,wind_direction_10m"),
+            .init(name: "hourly", value: "temperature_2m,weather_code,is_day"),
             .init(name: "daily", value: "temperature_2m_max,temperature_2m_min"),
             .init(name: "temperature_unit", value: unit.apiValue),
             .init(name: "wind_speed_unit", value: "kmh"),
             .init(name: "timezone", value: "auto"),
-            .init(name: "forecast_days", value: "1"),
+            .init(name: "forecast_days", value: "2"),   // enough hours ahead near day's end
         ]
         guard let url = comps?.url else { return nil }
         do {
@@ -221,11 +233,34 @@ final class WeatherModel: NSObject, ObservableObject {
                 condition: .from(wmo: r.current.weather_code),
                 isDay: r.current.is_day == 1,
                 windKph: r.current.wind_speed_10m,
-                windFromDegrees: r.current.wind_direction_10m ?? 0)
+                windFromDegrees: r.current.wind_direction_10m ?? 0,
+                hourly: parseHourly(r.hourly, after: r.current.time))
         } catch {
             log.error("Weather fetch failed: \(error.localizedDescription, privacy: .public)")
             return nil
         }
+    }
+
+    /// The hours AFTER the current one (matched by Open-Meteo's `current.time`, so no
+    /// timezone math), capped at `limit`. Local ISO strings → Dates for display.
+    nonisolated private static func parseHourly(_ h: OMResponse.Hourly?, after currentTime: String,
+                                                limit: Int = 5) -> [HourForecast] {
+        guard let h, !h.time.isEmpty else { return [] }
+        let fmt = DateFormatter()
+        fmt.locale = Locale(identifier: "en_US_POSIX")
+        fmt.dateFormat = "yyyy-MM-dd'T'HH:mm"
+        let start = (h.time.firstIndex(of: currentTime) ?? -1) + 1
+        var out: [HourForecast] = []
+        var i = max(0, start)
+        while i < h.time.count, out.count < limit {
+            if let d = fmt.date(from: h.time[i]),
+               i < h.temperature_2m.count, i < h.weather_code.count, i < h.is_day.count {
+                out.append(HourForecast(date: d, temperature: h.temperature_2m[i],
+                                        condition: .from(wmo: h.weather_code[i]), isDay: h.is_day[i] == 1))
+            }
+            i += 1
+        }
+        return out
     }
 
     nonisolated private static func geocodeCity(_ city: String) async -> (lat: Double, lon: Double, name: String)? {
@@ -258,17 +293,25 @@ final class WeatherModel: NSObject, ObservableObject {
 
     private struct OMResponse: Decodable {
         struct Current: Decodable {
+            let time: String
             let temperature_2m: Double
             let weather_code: Int
             let is_day: Int
             let wind_speed_10m: Double
             let wind_direction_10m: Double?
         }
+        struct Hourly: Decodable {
+            let time: [String]
+            let temperature_2m: [Double]
+            let weather_code: [Int]
+            let is_day: [Int]
+        }
         struct Daily: Decodable {
             let temperature_2m_max: [Double]
             let temperature_2m_min: [Double]
         }
         let current: Current
+        let hourly: Hourly?
         let daily: Daily?
     }
 
