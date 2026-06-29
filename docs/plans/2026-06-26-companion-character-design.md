@@ -5,6 +5,24 @@ _2026-06-26 · branch `feat/companion-character`_
 Turn Perch's minimal idle face (two blinking capsule eyes that glance at the cursor) into a
 charming desktop companion — without breaking the "invisible until you look" notch aesthetic.
 
+## ⚠️ Direction update (2026-06-29) — roaming pixel pet
+
+Kaomoji text engine is being **dropped** (read flat/fake in practice). Parametric **eyes
+kept**. New primary direction: a roaming **pixel-art pet** (Shimeji / Bongo-Cat vibe) in a
+**separate transparent click-through overlay window** (`PetPanel`) that walks the menu bar —
+NOT confined to the 20pt chin. Trades "invisible until you look" for a living companion
+(user's explicit choice). Verified feasible via font + window + sprite spikes.
+
+**Pixel-pet roadmap:** P1 walking skeleton → P2 MVP (one pet, idle/walk/sleep/type,
+types-when-you-type, 3-mode toggle, remove kaomoji) → P3 reactions + speech bubbles + roster
+→ P4 create-your-own / import / `.perchpet` → P5 adventure mode (drag/throw, full-desktop, multi-display).
+
+**Build status — P1 walking skeleton DONE:** original generated "Bit" eyes-creature
+(`assets/sprites/eyes/`, via `tools/genpet.py`); `PetPanel` + `PetController` + `PetSprite`
+(crisp `.interpolation(.none)`); pure `PetMotor` (unit-tested); idle+walk along the menu bar
+right of the notch; behind the **Roaming pet** setting (default on for beta). Next: sleep/type
+wired to real signals, remove kaomoji roster, the 3-mode toggle, reactions + bubbles.
+
 ## Verdict
 
 **Build it — as an EYE-DRIVEN personality, not a body.** The wishlist splits cleanly along one
