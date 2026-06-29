@@ -75,6 +75,10 @@ final class AppSettings: ObservableObject {
     /// The resolved active character (falls back to Perch). Plain lookup, no #Predicate.
     var activeCharacter: Character { Character.builtIn(activeCharacterID) ?? .perch }
 
+    /// The in-notch eyes show only when enabled AND the roaming pet isn't taking over
+    /// the notch — the pet replaces the face, so the two never appear together.
+    var notchFaceActive: Bool { idleFaceEnabled && !petEnabled }
+
     // MARK: - Media
     @Published var showMusicLiveActivity: Bool { didSet { save(showMusicLiveActivity, "showMusicLiveActivity") } }
     @Published var sneakPeekEnabled: Bool { didSet { save(sneakPeekEnabled, "sneakPeekEnabled") } }

@@ -26,7 +26,7 @@ struct IslandRootView: View {
     /// is the chin-with-eyes. In it, expansion is moved OFF the hull (the face is the
     /// chin) and onto the notch strip alone, so poking the face never opens the island.
     private var isIdleFace: Bool {
-        state.phase == .idle && state.settings.idleFaceEnabled && !geometry.isSynthetic
+        state.phase == .idle && state.settings.notchFaceActive && !geometry.isSynthetic
     }
 
     private func hull(for phase: IslandPhase) -> CGSize {
@@ -39,7 +39,7 @@ struct IslandRootView: View {
                          dashCalendar: state.dashWantsCalendar,
                          dashWeather: state.dashWantsWeather,
                          dashMirror: state.dashWantsMirror,
-                         idleFace: state.settings.idleFaceEnabled,
+                         idleFace: state.settings.notchFaceActive,
                          compactSlot: state.compactNeedsSlot,
                          screenWidth: geometry.screen.width)
     }
@@ -62,7 +62,7 @@ struct IslandRootView: View {
         // Bare idle is invisible (no hairline). The idle-face chin needs its edge
         // defined against the wallpaper, so the hairline returns the moment the
         // face is on — same as every non-idle phase.
-        let showHairline = phase != .idle || state.settings.idleFaceEnabled
+        let showHairline = phase != .idle || state.settings.notchFaceActive
 
         return ZStack(alignment: .top) {
             // The springing hull. The hairline edge skips the top: the hull fuses
@@ -168,7 +168,7 @@ struct IslandRootView: View {
                 .frame(width: hull(for: .minimal).width,
                        height: hull(for: .minimal).height, alignment: .bottom)
                 .transition(.opacity.animation(Motion.contentIn))
-        } else if state.settings.idleFaceEnabled {
+        } else if state.settings.notchFaceActive {
             // Truly idle and nothing else going on: the little blinking face. Built
             // only when the setting is on (gated here, not inside the view).
             IdleFace(notchCenter: idleFaceCenter, lipHeight: IslandMetrics.idleFaceLip)

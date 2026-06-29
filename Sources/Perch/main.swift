@@ -85,7 +85,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         petController?.teardown()
         petController = nil
         guard AppSettings.shared.petEnabled, let geometry = windowController?.geometry else { return }
-        petController = PetController(geometry: geometry)
+        petController = PetController(geometry: geometry, state: state)
     }
 
     private func syncClipboardPolling(_ enabled: Bool) {
