@@ -24,4 +24,13 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(s2.mirrorShape, .square)
         XCTAssertEqual(s2.mediaControlsOrder, ["playPause", "next"])
     }
+
+    func testAudioReactiveDefaultsOffAndRoundTrips() {
+        let d = freshDefaults()
+        let s = AppSettings(defaults: d)
+        XCTAssertFalse(s.audioReactiveEnabled, "opt-in: defaults OFF")
+        s.audioReactiveEnabled = true
+        let s2 = AppSettings(defaults: d)
+        XCTAssertTrue(s2.audioReactiveEnabled, "persists across loads")
+    }
 }

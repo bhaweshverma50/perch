@@ -20,6 +20,8 @@ final class AppSettings: ObservableObject {
     /// bar shouldn't pop the island).
     @Published var hoverDwell: Double { didSet { save(hoverDwell, "hoverDwell") } }
     @Published var clipboardEnabled: Bool { didSet { save(clipboardEnabled, "clipboardEnabled") } }
+    /// Opt-in: drive the face/visuals from system audio. Off by default (mic-adjacent).
+    @Published var audioReactiveEnabled: Bool { didSet { save(audioReactiveEnabled, "audioReactiveEnabled") } }
     @Published var chargeEventsEnabled: Bool { didSet { save(chargeEventsEnabled, "chargeEventsEnabled") } }
     @Published var privacyDotsEnabled: Bool { didSet { save(privacyDotsEnabled, "privacyDotsEnabled") } }
     @Published var suppressVolumeHUD: Bool { didSet { save(suppressVolumeHUD, "suppressVolumeHUD") } }
@@ -154,6 +156,7 @@ final class AppSettings: ObservableObject {
         }
         hoverDwell = defaults.object(forKey: "hoverDwell") as? Double ?? 0.06
         clipboardEnabled = defaults.object(forKey: "clipboardEnabled") as? Bool ?? true
+        audioReactiveEnabled = defaults.object(forKey: "audioReactiveEnabled") as? Bool ?? false
         chargeEventsEnabled = defaults.object(forKey: "chargeEventsEnabled") as? Bool ?? true
         privacyDotsEnabled = defaults.object(forKey: "privacyDotsEnabled") as? Bool ?? true
         suppressVolumeHUD = defaults.object(forKey: "suppressVolumeHUD") as? Bool ?? true
