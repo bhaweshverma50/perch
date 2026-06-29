@@ -72,6 +72,44 @@ struct ExpandedIsland: View {
     }
 }
 
+/// The weather SKY behind the island — gradient + sun/moon + sky clouds, coloured by
+/// the live (or previewed) condition and the time of day. Nothing unless weather is on
+/// and a condition is known.
+private struct ExpandedWeatherSky: View {
+    @ObservedObject var weather: WeatherModel
+    @ObservedObject var settings: AppSettings
+
+    var body: some View {
+        if settings.weatherEnabled, let r = resolved {
+            WeatherSky(condition: r.0, time: r.1)
+        }
+    }
+
+    private var resolved: (WeatherCondition, TimeOfDay)? {
+        let hour = Calendar.current.component(.hour, from: Date())
+        if let forced = settings.weatherPreviewCondition.condition {
+            return (forced, TimeOfDay.resolve(isDay: true, hour: hour))
+        }
+        if let now = weather.current {
+            return (now.condition, TimeOfDay.resolve(isDay: now.isDay, hour: hour))
+        }
+        return nil
+    }
+}
+
+/// Masks the precipitation overlay so it's dense at the left/right edges and thin in the
+/// centre, where the cards + text live — weather "around" the content, not over it.
+private struct WeatherEdgeMask: View {
+    var body: some View {
+        LinearGradient(stops: [
+            .init(color: .white, location: 0.0),
+            .init(color: .white.opacity(0.16), location: 0.33),
+            .init(color: .white.opacity(0.16), location: 0.67),
+            .init(color: .white, location: 1.0),
+        ], startPoint: .leading, endPoint: .trailing)
+    }
+}
+
 /// The animated weather backdrop for the open island — observes the weather model +
 /// settings so it appears/updates when a reading lands or the animation level changes.
 /// Renders nothing unless weather is on, an animation level is picked, and we have a
