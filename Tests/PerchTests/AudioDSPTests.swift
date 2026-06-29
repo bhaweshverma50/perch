@@ -26,6 +26,15 @@ final class AudioDSPTests: XCTestCase {
         let bands = AudioDSP.bands(from: [Float](repeating: 0, count: 1024), count: 8, sampleRate: 44100)
         XCTAssertTrue(bands.allSatisfy { $0 == 0 })
     }
+    func testBandsWithZeroCountIsEmpty() {
+        XCTAssertEqual(AudioDSP.bands(from: [0, 0, 0, 0], count: 0, sampleRate: 44100), [])
+    }
+    func testBandsHandlesNonPowerOfTwoLength() {
+        let sr: Float = 44100; let freq: Float = 2000
+        let s = (0..<1000).map { Float(sin(2 * .pi * Double(freq) * Double($0) / Double(sr))) }
+        let bands = AudioDSP.bands(from: s, count: 8, sampleRate: sr)
+        XCTAssertEqual(bands.firstIndex(of: bands.max()!), AudioDSP.bandIndex(forHz: freq, count: 8, sampleRate: sr))
+    }
 
     func testEnvelopeRisesByAttackAndFallsByDecay() {
         var e = Envelope(attack: 0.5, decay: 0.1)

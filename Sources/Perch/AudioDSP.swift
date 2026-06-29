@@ -23,6 +23,7 @@ enum AudioDSP {
     /// normalized 0…1 against the loudest band this frame. Uses the largest
     /// power-of-two prefix of `samples`.
     static func bands(from samples: [Float], count: Int, sampleRate: Float) -> [Float] {
+        guard count > 0 else { return [] }
         let n = 1 << Int(log2(Double(max(2, samples.count))))
         guard n >= 2 else { return [Float](repeating: 0, count: count) }
         var window = [Float](repeating: 0, count: n)
