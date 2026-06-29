@@ -122,6 +122,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // The MediaRemote perl stream is a long-lived child — without this it
         // would outlive the app as an orphan.
         state.media.shutdown()
+        // Tear down the audio-reactive SCStream promptly on quit (deinit covers it
+        // otherwise, but quit shouldn't wait on ARC).
+        state.audio.stop()
     }
 }
 

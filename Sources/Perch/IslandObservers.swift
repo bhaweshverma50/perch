@@ -19,6 +19,7 @@ final class IslandObservers {
         state: IslandState,
         settings: AppSettings,
         media: MediaBridge,
+        audio: AudioLevelMonitor,
         pomodoro: PomodoroModel,
         clipboard: ClipboardHistory,
         hud: HUDMonitor,
@@ -54,6 +55,14 @@ final class IslandObservers {
         media.$isPlaying.removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { [weak state] playing in state?.mediaPlayingChanged(playing) }
+            .store(in: &bag)
+        // Audio-reactive capture runs ONLY while opted-in AND music is actually playing.
+        // Debounced so a quick pause/skip doesn't tear down + rebuild the SCStream.
+        Publishers.CombineLatest(settings.$audioReactiveEnabled, media.$isPlaying)
+            .map { $0 && $1 }
+            .removeDuplicates()
+            .debounce(for: .milliseconds(400), scheduler: DispatchQueue.main)
+            .sink { [weak audio] shouldRun in shouldRun ? audio?.start() : audio?.stop() }
             .store(in: &bag)
         // A track change flashes the title as a sneak peek, then it settles back to
         // art + EQ. dropFirst so the initial title on launch doesn't fire one.
