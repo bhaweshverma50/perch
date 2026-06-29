@@ -96,7 +96,7 @@ final class PetController {
     private let pointScale: CGFloat = 1.5  // 24px → 36pt (crisp 3x on a 2x notch display)
 
     init?(geometry: NotchGeometry, state: IslandState) {
-        guard let sprite = PetSprite.load("eyes") else { return nil }
+        guard let sprite = PetSprite.load("cat") ?? PetSprite.load("eyes") else { return nil }
         self.geometry = geometry
         self.sprite = sprite
         self.state = state
@@ -107,7 +107,7 @@ final class PetController {
         let panelW = geometry.notchWidth + 2 * (side + 14)
         let panelH = hullHeight + side + 6
         centerX = panelW / 2
-        baseY = hullHeight + side / 2 - 16        // tucked just under the notch lip
+        baseY = hullHeight + side / 2 - 8         // sits just under the notch, fully visible
         underHalf = max(8, geometry.notchWidth / 2 - 6)
 
         let origin = NSPoint(x: geometry.screen.midX - panelW / 2,

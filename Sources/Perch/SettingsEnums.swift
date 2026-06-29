@@ -66,6 +66,19 @@ enum WeatherPreviewCondition: String, CaseIterable, Identifiable {
         default:       return 0.7
         }
     }
+    /// The condition to paint the sky with (nil = use live weather).
+    var condition: WeatherCondition? {
+        switch self {
+        case .auto:    return nil
+        case .clear:   return .clear
+        case .clouds:  return .cloudy
+        case .drizzle: return .drizzle
+        case .rain:    return .rain
+        case .snow:    return .snow
+        case .thunder: return .thunder
+        case .fog:     return .fog
+        }
+    }
 }
 
 /// Weather animation richness — also the master on/off (`.off`).

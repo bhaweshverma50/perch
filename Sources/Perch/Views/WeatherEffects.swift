@@ -28,14 +28,14 @@ struct WeatherBackdrop: View {
         .allowsHitTesting(false)
     }
 
+    // Only PRECIPITATION draws here (rain/snow/thunder). Sun, clouds, and fog are the
+    // sky's job now (WeatherSky) — the backdrop is the foreground weather over content.
     @ViewBuilder private var content: some View {
         switch effect {
         case .rain:    PrecipitationCanvas(kind: .rain, intensity: intensity, strength: strength, lightning: false, wind: windKph, windDir: windFromDegrees, reduce: reduceMotion)
         case .thunder: PrecipitationCanvas(kind: .rain, intensity: intensity, strength: strength, lightning: true,  wind: windKph, windDir: windFromDegrees, reduce: reduceMotion)
         case .snow:    PrecipitationCanvas(kind: .snow, intensity: intensity, strength: strength, lightning: false, wind: windKph, windDir: windFromDegrees, reduce: reduceMotion)
-        case .clouds:  CloudsBackdrop(intensity: intensity, wind: windKph, reduce: reduceMotion)
-        case .sun:     SunBackdrop(intensity: intensity, reduce: reduceMotion)
-        case .fog:     FogBackdrop(intensity: intensity, wind: windKph, reduce: reduceMotion)
+        case .sun, .clouds, .fog: Color.clear
         }
     }
 }
@@ -161,131 +161,6 @@ private struct PrecipitationCanvas: View {
 
         if flash > 0 {
             ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.white.opacity(flash)))
-        }
-    }
-}
-
-// MARK: - Clouds (wind-driven, depth-layered)
-
-private struct CloudsBackdrop: View {
-    let intensity: Double
-    let wind: Double
-    let reduce: Bool
-
-    var body: some View {
-        GeometryReader { geo in
-            if reduce {
-                clouds(at: 0.3, in: geo.size)
-            } else {
-                TimelineView(.animation) { tl in
-                    clouds(at: tl.date.timeIntervalSinceReferenceDate, in: geo.size)
-                }
-            }
-        }
-    }
-
-    private func clouds(at t: TimeInterval, in size: CGSize) -> some View {
-        let n = 6
-        let drift = windFactor(wind)
-        return ZStack {
-            ForEach(0..<n, id: \.self) { i in
-                let depth = hash01(i, 6)                       // 0 far … 1 near
-                let speed = (0.014 + hash01(i, 1) * 0.02) * drift * (0.5 + depth)
-                let span = size.width + 320
-                let x = (hash01(i, 0) * span + t * speed * span)
-                    .truncatingRemainder(dividingBy: span) - 160
-                let y = (0.08 + hash01(i, 2) * 0.6) * size.height
-                Ellipse()
-                    .fill(.white.opacity((0.06 + depth * 0.12) * intensity))
-                    .frame(width: (130 + hash01(i, 4) * 170) * (0.6 + depth * 0.7),
-                           height: (55 + hash01(i, 5) * 50) * (0.6 + depth * 0.7))
-                    .blur(radius: 26 - depth * 12)            // far blurrier → depth
-                    .position(x: x, y: y)
-            }
-        }
-    }
-}
-
-// MARK: - Sun (soft glow + god-rays + breathing disc)
-
-private struct SunBackdrop: View {
-    let intensity: Double
-    let reduce: Bool
-
-    var body: some View {
-        GeometryReader { geo in
-            let c = CGPoint(x: geo.size.width * 0.86, y: geo.size.height * 0.18)
-            if reduce {
-                sun(at: 0, center: c, size: geo.size)
-            } else {
-                TimelineView(.animation) { tl in
-                    sun(at: tl.date.timeIntervalSinceReferenceDate, center: c, size: geo.size)
-                }
-            }
-        }
-    }
-
-    private let warm = Color(red: 1.0, green: 0.80, blue: 0.42)
-
-    private func sun(at t: TimeInterval, center c: CGPoint, size: CGSize) -> some View {
-        let breathe = 1 + sin(t * 0.5) * 0.05
-        return ZStack {
-            // Soft ambient warm wash from the corner.
-            RadialGradient(colors: [warm.opacity(0.26 * intensity), .clear],
-                           center: .init(x: 0.86, y: 0.18), startRadius: 6, endRadius: size.height * 1.25)
-            // Wide, very soft god-rays (blurred gradient wedges) — gentle, not spiky.
-            ForEach(0..<4, id: \.self) { i in
-                LinearGradient(colors: [warm.opacity(0.07 * intensity), .clear],
-                               startPoint: .top, endPoint: .bottom)
-                    .frame(width: 34, height: size.height * 1.4)
-                    .blur(radius: 12)
-                    .rotationEffect(.degrees(Double(i) * 48 - 24 + sin(t * 0.2 + Double(i)) * 4))
-                    .position(c)
-            }
-            // Soft sun disc: a blurred halo + a brighter core, gently breathing.
-            Circle().fill(warm.opacity(0.5 * intensity))
-                .frame(width: 46 * breathe, height: 46 * breathe).blur(radius: 12).position(c)
-            Circle().fill(warm.opacity(0.7 * intensity))
-                .frame(width: 22 * breathe, height: 22 * breathe).blur(radius: 3).position(c)
-        }
-    }
-}
-
-// MARK: - Fog
-
-private struct FogBackdrop: View {
-    let intensity: Double
-    let wind: Double
-    let reduce: Bool
-
-    var body: some View {
-        GeometryReader { geo in
-            if reduce {
-                bands(at: 0.2, in: geo.size)
-            } else {
-                TimelineView(.animation) { tl in
-                    bands(at: tl.date.timeIntervalSinceReferenceDate, in: geo.size)
-                }
-            }
-        }
-    }
-
-    private func bands(at t: TimeInterval, in size: CGSize) -> some View {
-        let drift = windFactor(wind)
-        return ZStack {
-            ForEach(0..<4, id: \.self) { i in
-                let depth = hash01(i, 6)
-                let speed = (0.012 + hash01(i, 1) * 0.018) * drift * (0.5 + depth)
-                let span = size.width + 200
-                let x = (hash01(i, 0) * span + t * speed * span)
-                    .truncatingRemainder(dividingBy: span) - 100
-                let y = (0.18 + Double(i) * 0.22) * size.height
-                Capsule()
-                    .fill(.white.opacity((0.06 + depth * 0.07) * intensity))
-                    .frame(width: size.width, height: 46)
-                    .blur(radius: 28 - depth * 10)
-                    .position(x: x, y: y)
-            }
         }
     }
 }

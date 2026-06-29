@@ -31,15 +31,21 @@ struct ExpandedIsland: View {
             .padding(.horizontal, IslandMetrics.outerPadH)
             .padding(.bottom, IslandMetrics.outerPadBottom)
         }
-        // Album glow sits BEHIND content (media tab only).
+        // BEHIND content: the weather sky (gradient + sun/moon + sky clouds) when weather
+        // is on; otherwise the media-tab album glow. The host's mask rounds it.
         .background {
-            if state.tab == .media { AmbientArt(media: state.media) }
+            ZStack {
+                ExpandedWeatherSky(weather: state.weather, settings: state.settings)
+                if state.tab == .media, !state.settings.weatherEnabled {
+                    AmbientArt(media: state.media)
+                }
+            }
         }
-        // Weather animates OVER everything (so it's not hidden under the album glow on
-        // home, and the bottom rain-collision is always visible). Subtle + non-interactive;
-        // the host's mask rounds it to the island shape.
+        // OVER content: precipitation particles, edge-masked so they're dense at the
+        // sides and thin where the content sits. Non-interactive.
         .overlay {
             ExpandedWeatherBackdrop(weather: state.weather, settings: state.settings)
+                .mask(WeatherEdgeMask())
         }
         .onAppear {
             if state.tab == .media { state.media.startPolling() }
