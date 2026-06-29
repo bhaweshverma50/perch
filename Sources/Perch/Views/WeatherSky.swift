@@ -91,9 +91,10 @@ struct WeatherSky: View {
                 LinearGradient(colors: [p.top, p.bottom], startPoint: .top, endPoint: .bottom)
 
                 if p.lightOpacity > 0 {
-                    let c = CGPoint(x: geo.size.width * 0.85, y: geo.size.height * 0.2)
+                    // Sun/moon sits a little lower so the top black-fade doesn't kill it.
+                    let c = CGPoint(x: geo.size.width * 0.85, y: geo.size.height * 0.34)
                     RadialGradient(colors: [p.light.opacity(p.lightOpacity), .clear],
-                                   center: .init(x: 0.85, y: 0.2), startRadius: 4, endRadius: geo.size.height * 1.3)
+                                   center: .init(x: 0.85, y: 0.34), startRadius: 4, endRadius: geo.size.height * 1.2)
                     Circle().fill(p.light.opacity(p.lightOpacity))
                         .frame(width: 54, height: 54).blur(radius: 16).position(c)
                     Circle().fill(p.light.opacity(min(1, p.lightOpacity + 0.25)))
@@ -105,6 +106,16 @@ struct WeatherSky: View {
                 }
             }
         }
+        // Keep the TOP (notch row + the rounded fillets) BLACK so the cutout + curves
+        // blend in, exactly like the album ambience does — the sky fades in below.
+        .mask(
+            LinearGradient(stops: [
+                .init(color: .clear, location: 0.0),
+                .init(color: .clear, location: 0.07),
+                .init(color: .white, location: 0.28),
+                .init(color: .white, location: 1.0),
+            ], startPoint: .top, endPoint: .bottom)
+        )
     }
 }
 
