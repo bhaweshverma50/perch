@@ -31,13 +31,15 @@ struct ExpandedIsland: View {
             .padding(.horizontal, IslandMetrics.outerPadH)
             .padding(.bottom, IslandMetrics.outerPadBottom)
         }
-        // Behind everything, filling the hull (the host's mask rounds it): the animated
-        // weather backdrop (any tab, when on) + the media-only album glow on top.
+        // Album glow sits BEHIND content (media tab only).
         .background {
-            ZStack {
-                ExpandedWeatherBackdrop(weather: state.weather, settings: state.settings)
-                if state.tab == .media { AmbientArt(media: state.media) }
-            }
+            if state.tab == .media { AmbientArt(media: state.media) }
+        }
+        // Weather animates OVER everything (so it's not hidden under the album glow on
+        // home, and the bottom rain-collision is always visible). Subtle + non-interactive;
+        // the host's mask rounds it to the island shape.
+        .overlay {
+            ExpandedWeatherBackdrop(weather: state.weather, settings: state.settings)
         }
         .onAppear {
             if state.tab == .media { state.media.startPolling() }
@@ -75,13 +77,14 @@ private struct ExpandedWeatherBackdrop: View {
     var body: some View {
         if settings.weatherEnabled, settings.weatherAnimation != .off {
             if let forced = settings.weatherPreviewCondition.effect {
-                // Testing override: play a chosen effect even without live data.
+                // Testing override: play a chosen effect even without live data (with a
+                // default slant so the angle reads).
                 WeatherBackdrop(effect: forced, intensity: settings.weatherAnimation.intensity,
-                                isDay: true, windKph: 24)
+                                isDay: true, windKph: 24, windFromDegrees: 250)
             } else if let now = weather.current {
                 WeatherBackdrop(effect: now.condition.effect(isDay: now.isDay),
                                 intensity: settings.weatherAnimation.intensity,
-                                isDay: now.isDay, windKph: now.windKph)
+                                isDay: now.isDay, windKph: now.windKph, windFromDegrees: now.windFromDegrees)
             }
         }
     }

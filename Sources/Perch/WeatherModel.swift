@@ -73,6 +73,8 @@ struct WeatherNow: Equatable {
     let condition: WeatherCondition
     let isDay: Bool
     let windKph: Double
+    /// Meteorological wind direction (degrees the wind comes FROM); drives rain slant.
+    let windFromDegrees: Double
 }
 
 /// Fetches current weather from Open-Meteo (free, no key, no auth — like LRCLIB) for
@@ -166,7 +168,7 @@ final class WeatherModel: NSObject, ObservableObject {
         comps?.queryItems = [
             .init(name: "latitude", value: String(lat)),
             .init(name: "longitude", value: String(lon)),
-            .init(name: "current", value: "temperature_2m,weather_code,is_day,wind_speed_10m"),
+            .init(name: "current", value: "temperature_2m,weather_code,is_day,wind_speed_10m,wind_direction_10m"),
             .init(name: "daily", value: "temperature_2m_max,temperature_2m_min"),
             .init(name: "temperature_unit", value: unit.apiValue),
             .init(name: "wind_speed_unit", value: "kmh"),
@@ -184,7 +186,8 @@ final class WeatherModel: NSObject, ObservableObject {
                 low: r.daily?.temperature_2m_min.first,
                 condition: .from(wmo: r.current.weather_code),
                 isDay: r.current.is_day == 1,
-                windKph: r.current.wind_speed_10m)
+                windKph: r.current.wind_speed_10m,
+                windFromDegrees: r.current.wind_direction_10m ?? 0)
         } catch { return nil }
     }
 
@@ -216,6 +219,7 @@ final class WeatherModel: NSObject, ObservableObject {
             let weather_code: Int
             let is_day: Int
             let wind_speed_10m: Double
+            let wind_direction_10m: Double?
         }
         struct Daily: Decodable {
             let temperature_2m_max: [Double]

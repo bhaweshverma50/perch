@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "name": "Bit",
+  "author": "Perch",
+  "license": "Original",
+  "frameSize": 24,
+  "fps": 10,
+  "animations": {
+    "idle": {
+      "frames": [
+        0,
+        1
+      ],
+      "fps": 2.5,
+      "loop": true
+    },
+    "walk": {
+      "frames": [
+        2,
+        3,
+        4,
+        5
+      ],
+      "fps": 9,
+      "loop": true
+    },
+    "sleep": {
+      "frames": [
+        6,
+        7
+      ],
+      "fps": 1.5,
+      "loop": true
+    },
+    "type": {
+      "frames": [
+        8,
+        9
+      ],
+      "fps": 12,
+      "loop": true
+    }
+  }
+}

@@ -10,6 +10,8 @@ struct WeatherBackdrop: View {
     let intensity: Double
     let isDay: Bool
     var windKph: Double = 0
+    /// Meteorological direction the wind comes FROM (deg); sets the rain slant.
+    var windFromDegrees: Double = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -25,9 +27,9 @@ struct WeatherBackdrop: View {
 
     @ViewBuilder private var content: some View {
         switch effect {
-        case .rain:    PrecipitationCanvas(kind: .rain, intensity: intensity, lightning: false, wind: windKph, reduce: reduceMotion)
-        case .thunder: PrecipitationCanvas(kind: .rain, intensity: intensity, lightning: true,  wind: windKph, reduce: reduceMotion)
-        case .snow:    PrecipitationCanvas(kind: .snow, intensity: intensity, lightning: false, wind: windKph, reduce: reduceMotion)
+        case .rain:    PrecipitationCanvas(kind: .rain, intensity: intensity, lightning: false, wind: windKph, windDir: windFromDegrees, reduce: reduceMotion)
+        case .thunder: PrecipitationCanvas(kind: .rain, intensity: intensity, lightning: true,  wind: windKph, windDir: windFromDegrees, reduce: reduceMotion)
+        case .snow:    PrecipitationCanvas(kind: .snow, intensity: intensity, lightning: false, wind: windKph, windDir: windFromDegrees, reduce: reduceMotion)
         case .clouds:  CloudsBackdrop(intensity: intensity, wind: windKph, reduce: reduceMotion)
         case .sun:     SunBackdrop(intensity: intensity, reduce: reduceMotion)
         case .fog:     FogBackdrop(intensity: intensity, wind: windKph, reduce: reduceMotion)
@@ -53,11 +55,21 @@ private struct PrecipitationCanvas: View {
     let intensity: Double
     let lightning: Bool
     let wind: Double
+    let windDir: Double
     let reduce: Bool
 
     private var count: Int {
         let base = kind == .rain ? 50.0 : 35.0
         return Int(base + base * max(0, min(1, intensity)))   // calm ≈ 1.5×base, lively ≈ 2×
+    }
+
+    /// Horizontal drift over a full fall, as a fraction of height. Eastward component of
+    /// the wind (meteorological "from" angle), scaled by speed and clamped so the slant
+    /// stays believable. Positive = drifts right.
+    private var slantFraction: CGFloat {
+        let east = -sin(windDir * .pi / 180)                 // wind FROM west → blows east (+)
+        let speed = min(max(wind, 0), 45) / 45
+        return CGFloat(east * speed) * 0.7
     }
 
     var body: some View {
@@ -82,38 +94,49 @@ private struct PrecipitationCanvas: View {
 
     private func draw(_ ctx: inout GraphicsContext, size: CGSize, t: TimeInterval, flash: Double) {
         let w = size.width, h = size.height
-        let lean: CGFloat = kind == .rain ? CGFloat(2 + windFactor(wind) * 3) : 0
         let alpha = (kind == .rain ? 0.42 : 0.6) * (0.6 + 0.4 * max(0, min(1, intensity)))
+
+        // Rain travels along this vector (down + wind drift); the streak is drawn along
+        // it AND each drop moves along it, so the slant matches the motion.
+        let slantPx = slantFraction * h
+        let vy = h + 10, vx = slantPx
+        let vmag = max(1, hypot(vx, vy))
+        let (ux, uy) = (vx / vmag, vy / vmag)               // unit travel direction
 
         for i in 0..<count {
             let lane = hash01(i, 0)
-            let x = lane * w
+            // Spawn a bit off the left/right edges so drifted drops still cover the hull.
+            let startX = (lane * (w + abs(slantPx))) - (slantPx > 0 ? slantPx : 0)
             let speed = 0.7 + hash01(i, 1) * 0.6
 
             if kind == .rain {
-                // One cycle = fall (0…1) then splash (1…1.3).
-                let fall = 0.85 * speed
+                // One cycle = fall (0…1) then splash (1…1.3). Slower than before.
+                let fall = 0.6 * speed
                 let cyc = (hash01(i, 2) + t * fall).truncatingRemainder(dividingBy: 1.3)
                 if cyc <= 1.0 {
-                    let y = cyc * (h + 6)
-                    let len = 10 + hash01(i, 3) * 10
+                    let x = startX + slantPx * cyc
+                    let y = cyc * (h + 10)
+                    let len = 11 + hash01(i, 3) * 11
                     var p = Path()
-                    p.move(to: CGPoint(x: x + lean, y: y))
-                    p.addLine(to: CGPoint(x: x, y: y + len))
+                    p.move(to: CGPoint(x: x, y: y))                       // head
+                    p.addLine(to: CGPoint(x: x - ux * len, y: y - uy * len))  // tail, back along travel
                     ctx.stroke(p, with: .color(.white.opacity(alpha)), lineWidth: 1.2)
                 } else {
-                    // Collision with the bottom edge: an expanding ring + two bounce drops.
+                    // Collision at the bottom edge where the drop lands: expanding ring +
+                    // two bounce droplets.
+                    let landX = startX + slantPx * (h / (h + 10))
                     let sp = (cyc - 1.0) / 0.3                  // 0…1 through the splash
-                    let r = CGFloat(sp) * 7
-                    ctx.stroke(Path(ellipseIn: CGRect(x: x - r, y: h - r * 0.5, width: r * 2, height: r)),
-                               with: .color(.white.opacity(alpha * (1 - sp) * 0.8)), lineWidth: 1)
-                    let by = h - sin(sp * .pi) * 10
-                    for dx in [-3.5, 3.5] {
-                        ctx.fill(Path(ellipseIn: CGRect(x: x + dx - 0.9, y: by - 0.9, width: 1.8, height: 1.8)),
+                    let r = CGFloat(sp) * 8
+                    ctx.stroke(Path(ellipseIn: CGRect(x: landX - r, y: h - r * 0.5, width: r * 2, height: r)),
+                               with: .color(.white.opacity(alpha * (1 - sp) * 0.85)), lineWidth: 1)
+                    let by = h - sin(sp * .pi) * 11
+                    for dx in [-4.0, 4.0] {
+                        ctx.fill(Path(ellipseIn: CGRect(x: landX + dx - 1, y: by - 1, width: 2, height: 2)),
                                  with: .color(.white.opacity(alpha * (1 - sp))))
                     }
                 }
             } else {
+                let x = startX
                 let fall = 0.16 * speed
                 let yNorm = (hash01(i, 2) + t * fall).truncatingRemainder(dividingBy: 1.1) - 0.05
                 let sway = sin(t * (0.5 + speed) + Double(i)) * (8 + windFactor(wind) * 10)
