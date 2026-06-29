@@ -20,7 +20,7 @@ final class AudioDSPTests: XCTestCase {
         XCTAssertEqual(bands.count, 8)
         let loudest = bands.firstIndex(of: bands.max()!)!
         XCTAssertEqual(loudest, AudioDSP.bandIndex(forHz: freq, count: 8, sampleRate: sr), "2 kHz sine peaks in its own band")
-        XCTAssertTrue(bands.allSatisfy { $0 >= 0 && $0 <= 1 })
+        XCTAssertTrue(bands.allSatisfy { $0 >= 0 })   // raw amplitudes now (mapped to 0…1 downstream)
     }
     func testBandsOfSilenceAreZero() {
         let bands = AudioDSP.bands(from: [Float](repeating: 0, count: 1024), count: 8, sampleRate: 44100)

@@ -53,9 +53,11 @@ enum AudioDSP {
     }
 
     /// Group a half-spectrum magnitude-squared array (`mags`, length `fftSize/2`)
-    /// into `count` log-spaced bands, each averaged over its bins and normalized
-    /// 0…1 against the loudest band this frame. Shared by `AudioDSP.bands` and
-    /// `AudioFFT.bands` so the band-grouping/normalization lives in one place.
+    /// into `count` log-spaced bands as the RAW average amplitude per band. NOT
+    /// normalized: a per-frame peak-normalize pinned the loudest band to 1.0 and
+    /// shrank the rest (so only one bar moved). The presentation-side AGC + sqrt
+    /// compression in `AudioLevelMonitor.Processor` maps these to a lively 0…1 per
+    /// band independently. Shared by `AudioDSP.bands` and `AudioFFT.bands`.
     static func groupBands(mags: [Float], fftSize n: Int, count: Int, sampleRate: Float) -> [Float] {
         let half = n / 2
         var bands = [Float](repeating: 0, count: count)
@@ -66,9 +68,7 @@ enum AudioDSP {
             bands[b] += sqrt(mags[bin]); counts[b] += 1
         }
         for i in 0..<count where counts[i] > 0 { bands[i] /= Float(counts[i]) }
-        let peak = bands.max() ?? 0
-        guard peak > 1e-6 else { return [Float](repeating: 0, count: count) }
-        return bands.map { min(1, $0 / peak) }
+        return bands
     }
 }
 

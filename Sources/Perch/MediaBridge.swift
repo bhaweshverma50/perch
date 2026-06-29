@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import CoreImage
 import os
 
 private let log = Logger(subsystem: "com.perch.app", category: "MediaBridge")
@@ -29,7 +30,10 @@ final class MediaBridge: ObservableObject {
     /// Bundle id of the app the now-playing came from (Spotify / Music / a browser) —
     /// drives the small source badge on the album art.
     @Published private(set) var sourceBundleID: String?
-    @Published private(set) var artwork: NSImage?
+    @Published private(set) var artwork: NSImage? { didSet { updateTint(artwork) } }
+    /// Saturation-boosted average colour of the current artwork — drives the hull's
+    /// ambient glow so it matches the cover instead of a fixed accent. `nil` = no art.
+    @Published private(set) var artworkTint: NSColor?
     @Published private(set) var positionSeconds: Double = 0
     @Published private(set) var durationSeconds: Double = 0
 
@@ -362,6 +366,44 @@ final class MediaBridge: ObservableObject {
             return String(data: data, encoding: .utf8)?
                 .trimmingCharacters(in: .whitespacesAndNewlines)
         }.value
+    }
+
+    // MARK: - Artwork tint (ambient glow colour)
+
+    /// Recompute the artwork tint when the cover changes. The heavy CIAreaAverage runs
+    /// off the main actor; only Sendable `Data` crosses out and a Sendable RGB tuple
+    /// crosses back, so no non-Sendable value escapes the actor.
+    private func updateTint(_ image: NSImage?) {
+        guard let image, let tiff = image.tiffRepresentation else { artworkTint = nil; return }
+        Task { [weak self] in
+            let rgb = await Task.detached(priority: .utility) { Self.averageRGB(fromTIFF: tiff) }.value
+            self?.artworkTint = rgb.map { Self.boosted(r: $0.r, g: $0.g, b: $0.b) }
+        }
+    }
+
+    /// Average RGB (0…1) of TIFF-encoded artwork via CIAreaAverage. Pure / nonisolated.
+    nonisolated static func averageRGB(fromTIFF data: Data) -> (r: Double, g: Double, b: Double)? {
+        guard let ci = CIImage(data: data) else { return nil }
+        let extent = ci.extent
+        guard extent.width > 0, extent.height > 0,
+              let filter = CIFilter(name: "CIAreaAverage",
+                                    parameters: [kCIInputImageKey: ci,
+                                                 kCIInputExtentKey: CIVector(cgRect: extent)]),
+              let out = filter.outputImage else { return nil }
+        var px = [UInt8](repeating: 0, count: 4)
+        CIContext(options: [.workingColorSpace: NSNull()]).render(
+            out, toBitmap: &px, rowBytes: 4,
+            bounds: CGRect(x: 0, y: 0, width: 1, height: 1),
+            format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
+        return (Double(px[0]) / 255, Double(px[1]) / 255, Double(px[2]) / 255)
+    }
+
+    /// Saturation-boosted, brightness-floored so even a dark/muted cover glows (not mud).
+    nonisolated static func boosted(r: Double, g: Double, b: Double) -> NSColor {
+        let base = NSColor(deviceRed: CGFloat(r), green: CGFloat(g), blue: CGFloat(b), alpha: 1)
+        var h: CGFloat = 0, s: CGFloat = 0, br: CGFloat = 0, a: CGFloat = 0
+        base.getHue(&h, saturation: &s, brightness: &br, alpha: &a)
+        return NSColor(hue: h, saturation: min(1, s * 1.8), brightness: max(br, 0.55), alpha: 1)
     }
 
     struct NowPlaying: Equatable {

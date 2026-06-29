@@ -238,6 +238,9 @@ private struct IslandHull: View {
         !Motion.reduceMotion && glowEligible && media.isPlaying && audio.hasLiveAudio
     }
     private var glowLevel: CGFloat { glowActive ? CGFloat(audio.level) : 0 }
+    /// Match the album-art ambience (falls back to the accent when there's no art /
+    /// no extracted colour) so the glow reads as the cover, not a fixed hue.
+    private var glowColor: Color { media.artworkTint.map(Color.init(nsColor:)) ?? Island.accent }
 
     var body: some View {
         shape
@@ -250,10 +253,10 @@ private struct IslandHull: View {
             .frame(width: size.width, height: size.height)
             // Shadow tracks elevation continuously instead of popping in.
             .shadow(color: shadowColor, radius: shadowRadius, y: shadowY)
-            // Ambient accent glow — breathes with the live level (zero when inactive,
+            // Ambient album-art glow — breathes with the live level (zero when inactive,
             // so non-music / sim-fallback / Reduce Motion add nothing).
-            .shadow(color: Island.accent.opacity(glowActive ? 0.12 + glowLevel * 0.30 : 0),
-                    radius: glowActive ? 5 + glowLevel * 8 : 0)
+            .shadow(color: glowColor.opacity(glowActive ? 0.14 + glowLevel * 0.34 : 0),
+                    radius: glowActive ? 5 + glowLevel * 9 : 0)
             // Report the LIVE animated frame — the click-through hit rect tracks
             // the springing shape instead of snapping to the destination size.
             .background(

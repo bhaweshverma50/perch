@@ -153,13 +153,16 @@ final class AudioLevelMonitor: NSObject, ObservableObject {
         private let fft: AudioFFT
         private var amplitude: Envelope
         private var bandEnvelopes: [Envelope]
+        /// Slowly-decaying peak across all bands — the auto-gain reference.
+        private var agcPeak: Float = 1e-3
 
         init(sampleRate: Float) {
             self.sampleRate = sampleRate
             self.fft = AudioFFT(size: 1024)
-            self.amplitude = Envelope(attack: 0.5, decay: 0.18)
+            // Gentle envelopes so the visuals glide rather than strobe at buffer rate.
+            self.amplitude = Envelope(attack: 0.35, decay: 0.12)
             self.bandEnvelopes = (0..<AudioLevelMonitor.bandCount).map { _ in
-                Envelope(attack: 0.6, decay: 0.2)
+                Envelope(attack: 0.28, decay: 0.10)
             }
         }
 
@@ -167,13 +170,23 @@ final class AudioLevelMonitor: NSObject, ObservableObject {
         /// the published-ready values to `publish`. Runs on the sample queue.
         func process(_ samples: [Float], _ publish: (Float, [Float]) -> Void) {
             guard !samples.isEmpty else { return }
-            // Scale amplitude so music reads well across the 0…1 range.
-            let rmsTarget = min(1, AudioDSP.rms(samples) * 3)
-            let level = amplitude.step(target: rmsTarget)
+            // Amplitude (drives the glow). Scaled so typical music reads across 0…1.
+            let level = amplitude.step(target: min(1, AudioDSP.rms(samples) * 4))
+
+            // Raw per-band amplitudes → presentation mapping. AGC: a slowly-decaying peak
+            // across all bands so the bars auto-scale to the track's volume WITHOUT
+            // collapsing per-frame (the old per-frame normalize pinned one band to 1.0,
+            // so only the first bar moved). sqrt lifts quieter bands; a mild tilt keeps
+            // the higher bands visible against bass-heavy content.
             let raw = fft.bands(samples, count: AudioLevelMonitor.bandCount, sampleRate: sampleRate)
+            let frameMax = raw.max() ?? 0
+            agcPeak = max(frameMax, agcPeak * 0.992)        // decays over ~seconds at buffer rate
+            let ref = max(agcPeak, 1e-4)
             var smoothed = [Float](repeating: 0, count: AudioLevelMonitor.bandCount)
             for i in 0..<AudioLevelMonitor.bandCount {
-                let target = i < raw.count ? raw[i] : 0
+                let norm = (i < raw.count ? raw[i] : 0) / ref
+                let tilt = 1 + 0.12 * Float(i)
+                let target = min(1, (norm > 0 ? norm.squareRoot() : 0) * tilt)
                 smoothed[i] = bandEnvelopes[i].step(target: target)
             }
             publish(level, smoothed)

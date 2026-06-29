@@ -332,9 +332,11 @@ struct EQBars: View {
             // (no reaction to real audio under Reduce Motion either).
             bars { bar in 6 + CGFloat(bar % 2) * 4 }
         } else if animating, audio.hasLiveAudio {
-            // Live path: heights come straight from the FFT bands. Observing `audio`
-            // drives the refresh (no TimelineView needed — buffers arrive ~continuously).
+            // Live path: heights come from the FFT bands (AGC-smoothed in the monitor).
+            // Observing `audio` drives the refresh; a short easeOut bridges the discrete
+            // buffer publishes so the bars glide instead of twitching.
             bars { bar in liveHeight(bar: bar) }
+                .animation(.easeOut(duration: 0.09), value: audio.bands)
         } else {
             // Sim path — unchanged. 30fps: the eased waveform reads as fluid at a quarter
             // of the display-rate redraw cost. Paused → bars hold at rest.
