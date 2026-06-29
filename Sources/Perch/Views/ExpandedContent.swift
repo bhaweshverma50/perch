@@ -36,9 +36,9 @@ struct ExpandedIsland: View {
         .background {
             ZStack {
                 ExpandedWeatherSky(weather: state.weather, settings: state.settings)
-                if state.tab == .media, !state.settings.weatherEnabled {
-                    AmbientArt(media: state.media)
-                }
+                // Album-art glow still rides the LEFT on the media tab (it's left-origin
+                // and fades out to the right), layering its music warmth over the sky.
+                if state.tab == .media { AmbientArt(media: state.media) }
             }
         }
         // OVER content: precipitation particles, edge-masked so they're dense at the
