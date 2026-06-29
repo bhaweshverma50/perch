@@ -1,5 +1,8 @@
 import Foundation
 import Combine
+import os
+
+private let log = Logger(subsystem: "com.perch.app", category: "Shortcuts")
 
 /// Outcome of a single `shortcuts run` — surfaced as a transient ✓/✗ flash in the UI.
 /// Equatable so the view can animate only on a genuine result change.
@@ -41,9 +44,11 @@ final class ShortcutsModel: ObservableObject {
     func run(_ name: String) async {
         guard runningName == nil else { return }   // one at a time keeps the UI legible
         runningName = name
+        log.info("Running shortcut: \(name, privacy: .public)")
         let result = await Self.runShortcuts(["run", name], timeout: runTimeout)
         runningName = nil
         let ok = (result?.exitCode == 0)
+        if !ok { log.warning("Shortcut '\(name, privacy: .public)' failed with exit \(result?.exitCode ?? -1)") }
         lastResult = ShortcutRunResult(name: name, ok: ok)
 
         // Clear the flash after ~2s — but only if a newer run hasn't replaced it.

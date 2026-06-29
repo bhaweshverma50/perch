@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 /// Borderless, non-activating panel that floats over the notch / menu-bar area.
@@ -59,6 +60,7 @@ final class IslandWindowController {
     let geometry: NotchGeometry
     private let state: IslandState
     private let container = HullHitTestView()
+    private static let hoverSlack: CGFloat = 12
 
     private var metrics: IslandMetrics { geometry.metrics }
 
@@ -121,20 +123,27 @@ final class IslandWindowController {
         panel.contentView = container
 
         // Excluded from screen capture/recording when the user opts in; otherwise the
-        // default read-only sharing. Applied at setup — the controller is rebuilt on
-        // screen changes, but a live toggle won't re-run this until the next rebuild.
+        // default read-only sharing. Updated live when the user toggles the setting.
         panel.sharingType = state.settings.hideFromScreenRecording ? .none : .readOnly
+        state.settings.$hideFromScreenRecording
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] hide in self?.panel.sharingType = hide ? .none : .readOnly }
+            .store(in: &bag)
 
         // `extendHoverArea`: a modest expansion of the pointer detection region so the
         // notch is easier to trigger. Drives both the panel's hit test and the collapse
         // guard below so hover-enter and the "still inside" check stay consistent.
-        let hoverSlack: CGFloat = state.settings.extendHoverArea ? 12 : 0
-        container.extraHitInset = hoverSlack
+        container.extraHitInset = state.settings.extendHoverArea ? Self.hoverSlack : 0
+        state.settings.$extendHoverArea
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] on in self?.container.extraHitInset = on ? Self.hoverSlack : 0 }
+            .store(in: &bag)
 
         // Ground truth for the collapse guard: global pointer vs the island HULL —
         // not the panel frame, which is pre-grown far beyond the visible island.
         state.isPointerInside = { [weak self] in
             guard let self else { return false }
+            let hoverSlack = self.state.settings.extendHoverArea ? Self.hoverSlack : 0
             return self.hullGlobalRect().insetBy(dx: -2 - hoverSlack, dy: -2 - hoverSlack).contains(NSEvent.mouseLocation)
         }
 
@@ -210,6 +219,7 @@ final class IslandWindowController {
     private var screenChangeWork: DispatchWorkItem?
     private var ncTokens: [NSObjectProtocol] = []
     private var dncTokens: [NSObjectProtocol] = []
+    private var bag = Set<AnyCancellable>()
 
     /// Rebuild on the new screen layout if the detected geometry no longer matches
     /// ours — a moved/grown screen leaves the panel stranded at stale coordinates.
@@ -238,6 +248,7 @@ final class IslandWindowController {
         dncTokens.forEach(DistributedNotificationCenter.default().removeObserver)
         ncTokens = []
         dncTokens = []
+        bag.removeAll()
         state.isPointerInside = nil
         state.onPhaseChange = nil
         state.hullFrameChanged = nil

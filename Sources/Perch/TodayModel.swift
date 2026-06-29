@@ -1,6 +1,9 @@
 import Foundation
 import EventKit
 import Combine
+import os
+
+private let log = Logger(subsystem: "com.perch.app", category: "Today")
 
 /// One calendar item — a timed event OR a reminder — flattened from EventKit into a
 /// value type the views and the pure layout statics can reason about without an
@@ -119,7 +122,10 @@ final class TodayModel: ObservableObject {
 
     func refresh() async {
         let calOK = await requestCalendarAccess()
-        guard calOK else { accessDenied = true; allEvents = []; allReminders = []; calendars = []; return }
+        guard calOK else {
+            log.warning("Calendar access denied — clearing events")
+            accessDenied = true; allEvents = []; allReminders = []; calendars = []; return
+        }
         accessDenied = false
 
         let cal = Calendar.current

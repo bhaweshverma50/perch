@@ -1,6 +1,9 @@
 import Foundation
 import Combine
 import CoreLocation
+import os
+
+private let log = Logger(subsystem: "com.perch.app", category: "Weather")
 
 /// The animated backdrop a condition drives.
 enum WeatherEffect: Equatable { case sun, clouds, rain, snow, fog, thunder }
@@ -102,9 +105,10 @@ final class WeatherModel: NSObject, ObservableObject {
     private let settings: AppSettings
     private let manager = CLLocationManager()
     private var refreshTask: Task<Void, Never>?
+    private var locationTimeout: Task<Void, Never>?
 
-    init(settings: AppSettings = .shared) {
-        self.settings = settings
+    init(settings: AppSettings? = nil) {
+        self.settings = settings ?? AppSettings.shared
         super.init()
         manager.delegate = self
         manager.desiredAccuracy = kCLLocationAccuracyKilometer   // weather needs no precision
@@ -113,7 +117,8 @@ final class WeatherModel: NSObject, ObservableObject {
     /// Coalesced refresh. Picks the location path (auto vs manual) per settings.
     func scheduleRefresh() {
         guard settings.weatherEnabled else {
-            refreshTask?.cancel(); current = nil; locationName = ""; status = .idle; return
+            refreshTask?.cancel(); locationTimeout?.cancel()
+            current = nil; locationName = ""; status = .idle; return
         }
         refreshTask?.cancel()
         if current == nil { status = .loading }
@@ -132,8 +137,23 @@ final class WeatherModel: NSObject, ObservableObject {
             manager.requestWhenInUseAuthorization()   // re-enters via the delegate
         case .authorizedAlways, .authorized, .authorizedWhenInUse:
             manager.requestLocation()
+            startLocationTimeout()
         default:
             fallbackToManual()                        // denied / restricted
+        }
+    }
+
+    /// CoreLocation can simply never call back (cold start, no cached fix) — without a
+    /// timeout the UI sits on the loading skeleton forever. After 15s with nothing shown,
+    /// fall back to the manual city (or surface "denied"). Cancelled on any real callback.
+    private func startLocationTimeout() {
+        locationTimeout?.cancel()
+        locationTimeout = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 15_000_000_000)
+            guard !Task.isCancelled, let self,
+                  self.current == nil, self.status == .loading else { return }
+            log.notice("Auto-location timed out after 15s — falling back")
+            self.fallbackToManual()
         }
     }
 
@@ -141,8 +161,10 @@ final class WeatherModel: NSObject, ObservableObject {
     /// "denied" (but never wipe an already-shown reading).
     private func fallbackToManual() {
         if !settings.weatherManualCity.isEmpty {
+            log.info("Auto-location unavailable — falling back to manual city: \(self.settings.weatherManualCity)")
             refreshTask = Task { [weak self] in await self?.loadManualCity() }
         } else if current == nil {
+            log.notice("No location available and no manual city set")
             status = .denied
         }
     }
@@ -191,6 +213,7 @@ final class WeatherModel: NSObject, ObservableObject {
             var req = URLRequest(url: url); req.timeoutInterval = 12
             let (data, _) = try await URLSession.shared.data(for: req)
             let r = try JSONDecoder().decode(OMResponse.self, from: data)
+            log.debug("Weather fetched: \(r.current.temperature_2m)° at \(lat, privacy: .public),\(lon, privacy: .public)")
             return WeatherNow(
                 temperature: r.current.temperature_2m,
                 high: r.daily?.temperature_2m_max.first,
@@ -199,7 +222,10 @@ final class WeatherModel: NSObject, ObservableObject {
                 isDay: r.current.is_day == 1,
                 windKph: r.current.wind_speed_10m,
                 windFromDegrees: r.current.wind_direction_10m ?? 0)
-        } catch { return nil }
+        } catch {
+            log.error("Weather fetch failed: \(error.localizedDescription, privacy: .public)")
+            return nil
+        }
     }
 
     nonisolated private static func geocodeCity(_ city: String) async -> (lat: Double, lon: Double, name: String)? {
@@ -214,9 +240,15 @@ final class WeatherModel: NSObject, ObservableObject {
         do {
             var req = URLRequest(url: url); req.timeoutInterval = 12
             let (data, _) = try await URLSession.shared.data(for: req)
-            guard let first = try JSONDecoder().decode(GeoResponse.self, from: data).results?.first else { return nil }
+            guard let first = try JSONDecoder().decode(GeoResponse.self, from: data).results?.first else {
+                log.notice("Geocoding returned no results for '\(city, privacy: .public)'")
+                return nil
+            }
             return (first.latitude, first.longitude, first.name)
-        } catch { return nil }
+        } catch {
+            log.error("Geocoding failed for '\(city, privacy: .public)': \(error.localizedDescription, privacy: .public)")
+            return nil
+        }
     }
 
     nonisolated private static func reverseGeocode(_ location: CLLocation) async -> String? {
@@ -259,11 +291,12 @@ extension WeatherModel: CLLocationManagerDelegate {
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let loc = locations.last else { return }
         MainActor.assumeIsolated {
+            locationTimeout?.cancel()
             refreshTask = Task { [weak self] in await self?.loadCoordinate(loc) }
         }
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
-        MainActor.assumeIsolated { fallbackToManual() }
+        MainActor.assumeIsolated { locationTimeout?.cancel(); fallbackToManual() }
     }
 }

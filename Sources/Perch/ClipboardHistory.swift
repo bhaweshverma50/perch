@@ -1,6 +1,9 @@
 import AppKit
 import Combine
 import SwiftData
+import os
+
+private let log = Logger(subsystem: "com.perch.app", category: "Clipboard")
 
 /// A view-model façade over a stored `ClipEntry` — projected out of SwiftData, never a
 /// `@Model` itself, so the views stay free of persistence concerns and `items` can be a
@@ -90,7 +93,7 @@ final class ClipboardHistory: ObservableObject {
         do {
             return try ModelContainer(for: schema)
         } catch {
-            NSLog("[Perch] clipboard store failed to open on disk (\(error)); using in-memory")
+            log.error("Clipboard on-disk store failed (\(error.localizedDescription, privacy: .public)) — using in-memory fallback")
             // A second failure here is unrecoverable — an in-memory container should not
             // realistically throw, and crashing on it is the honest outcome.
             return try! ModelContainer(
@@ -153,6 +156,7 @@ final class ClipboardHistory: ObservableObject {
 
         if isDuplicateOfNewest(types: kept, datas: datas) { return }
 
+        log.debug("Recording clipboard entry: \(title, privacy: .public)")
         let entry = ClipEntry(title: title)
         entry.contents = datas.map { ClipContent(type: $0.type, value: $0.data) }
         for c in entry.contents { c.entry = entry }
@@ -160,7 +164,7 @@ final class ClipboardHistory: ObservableObject {
         _ = isImage   // dimensions already folded into title; flag kept for clarity
         prune()
         try? context.save()
-        rebuildItems()
+        insertProjected(entry)
     }
 
     /// Legacy text-only entry point (kept for callers/tests that record a raw string).
@@ -169,10 +173,15 @@ final class ClipboardHistory: ObservableObject {
         let type = "public.utf8-plain-text"
         guard let data = text.data(using: .utf8) else { return }
         if let newest = newestEntry(), Self.primaryText(of: newest) == text {
-            // Duplicate text: move to front by bumping createdAt.
+            // Duplicate text: bump createdAt, then re-project so the published item
+            // carries the fresh date (its `date` is a `let` snapshot) and re-order.
+            // Match the bumped entry by id, not a text scan — `$0.text` falls back to
+            // an image/file's title, which a raw string could collide with.
             newest.createdAt = .now
             try? context.save()
-            rebuildItems()
+            if let fresh = Self.project(newest) {
+                setItems([fresh] + items.filter { $0.id != fresh.id })
+            }
             return
         }
         let entry = ClipEntry(title: Self.title(forText: text))
@@ -182,7 +191,7 @@ final class ClipboardHistory: ObservableObject {
         context.insert(entry)
         prune()
         try? context.save()
-        rebuildItems()
+        insertProjected(entry)
     }
 
     /// Dedup: skip if the newest entry's primary content matches the incoming copy
@@ -245,13 +254,37 @@ final class ClipboardHistory: ObservableObject {
 
     // MARK: - Projection
 
-    /// Rebuild the published `items` from the store (newest first).
+    /// Rebuild the published `items` from the store (full re-fetch + re-decode).
     private func rebuildItems() {
         guard let entries = try? context.fetch(sortedDescriptor()) else {
             items = []
             return
         }
-        items = entries.compactMap(Self.project)
+        setItems(entries.compactMap(Self.project))
+    }
+
+    /// The ONE display order, shared by every path that publishes `items`: pinned
+    /// entries first, then newest `createdAt` first. Centralised so the incremental
+    /// and rebuild paths can't drift — a pin must never silently fall back down the
+    /// list after a later copy, a capacity prune, or a relaunch.
+    private static func displayOrder(_ a: ClipItem, _ b: ClipItem) -> Bool {
+        if a.pinned != b.pinned { return a.pinned }
+        return a.date > b.date
+    }
+
+    /// Publish a list through the single display order.
+    private func setItems(_ next: [ClipItem]) { items = next.sorted(by: Self.displayOrder) }
+
+    /// Incrementally fold a freshly-saved entry into `items` without a full re-fetch /
+    /// image re-decode: prepend, apply the display order, then drop the same oldest-
+    /// unpinned tail the store's `prune()` just removed (pinned entries are prune-exempt).
+    private func insertProjected(_ entry: ClipEntry) {
+        guard let item = Self.project(entry) else { return }
+        var next = ([item] + items.filter { $0.id != item.id }).sorted(by: Self.displayOrder)
+        while next.count > capacity, let i = next.lastIndex(where: { !$0.pinned }) {
+            next.remove(at: i)
+        }
+        items = next
     }
 
     /// Pure projection: a stored entry → its display façade. Reconstructs an `NSImage`
@@ -359,7 +392,8 @@ final class ClipboardHistory: ObservableObject {
     func clear() {
         try? context.delete(model: ClipEntry.self)
         try? context.save()
-        rebuildItems()
+        // Incremental: just empty the array — no fetch needed.
+        items = []
     }
 
     // MARK: - Pin / delete (W3-c UI affordances)
@@ -371,7 +405,11 @@ final class ClipboardHistory: ObservableObject {
         guard let entry = entry(for: item.id) else { return }
         entry.pinned.toggle()
         try? context.save()
-        rebuildItems()
+        // Incremental: flip pinned on the item and re-publish through the shared order.
+        if let idx = items.firstIndex(where: { $0.id == item.id }) {
+            items[idx].pinned.toggle()
+            setItems(items)
+        }
     }
 
     /// Remove an item from history for good.
@@ -379,6 +417,7 @@ final class ClipboardHistory: ObservableObject {
         guard let entry = entry(for: item.id) else { return }
         context.delete(entry)
         try? context.save()
-        rebuildItems()
+        // Incremental: remove by id.
+        items.removeAll { $0.id == item.id }
     }
 }

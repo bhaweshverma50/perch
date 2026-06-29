@@ -486,6 +486,22 @@ final class ClipboardHistoryTests: XCTestCase {
         XCTAssertFalse(h.items.first?.pinned == true, "second toggle unpins")
         h.clear()
     }
+
+    func testPinnedItemsStayAboveUnpinnedAcrossRecords() {
+        let h = ClipboardHistory(capacity: 5)
+        h.clear()
+        h.record("a"); h.record("b"); h.record("c")   // c, b, a (newest first)
+        guard let a = h.items.first(where: { $0.text == "a" }) else { return XCTFail("no 'a'") }
+
+        h.togglePin(a)
+        XCTAssertEqual(h.items.first?.text, "a", "pinned 'a' floats to the top")
+
+        // A NEW copy must not bury the pinned item — every path shares one ordering.
+        h.record("d")
+        XCTAssertEqual(h.items.map(\.text), ["a", "d", "c", "b"],
+                       "pinned first, then newest-first; a fresh copy slots below the pin")
+        h.clear()
+    }
 }
 
 final class ClipboardPrivacyTests: XCTestCase {

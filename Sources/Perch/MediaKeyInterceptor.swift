@@ -108,7 +108,7 @@ final class InterceptorCore: @unchecked Sendable {
     fileprivate static let log = Logger(subsystem: "com.perch.app", category: "MediaKeyInterceptor")
 
     private let lock = OSAllocatedUnfairLock<State>(initialState: State())
-    private struct State {
+    private struct State: @unchecked Sendable {
         var shouldSwallow: ((MediaKey) -> Bool)?
         var onKey: ((MediaKey) -> Void)?
         var port: CFMachPort?

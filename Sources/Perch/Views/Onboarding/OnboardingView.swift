@@ -347,9 +347,9 @@ private struct NotchShell<Content: View>: View {
         content()
             .frame(width: 300, height: 96)
             .background(Color.black)
-            .clipShape(OnboardingBottomRoundedRect(radius: 22))
+            .clipShape(BottomRoundedRect(radius: 22))
             .overlay(
-                OnboardingBottomRoundedRect(radius: 22)
+                BottomRoundedRect(radius: 22)
                     .strokeBorder(Island.hairline, lineWidth: 1)
             )
             .overlay {
@@ -361,7 +361,7 @@ private struct NotchShell<Content: View>: View {
                             .foregroundStyle(Island.charge)
                             .transition(.scale.combined(with: .opacity))
                     }
-                    .clipShape(OnboardingBottomRoundedRect(radius: 22))
+                    .clipShape(BottomRoundedRect(radius: 22))
                 }
             }
             .shadow(color: Color.black.opacity(0.55), radius: 14, y: 8)
@@ -393,10 +393,10 @@ private struct StepDots: View {
 private struct MediaDemo: View {
     var body: some View {
         HStack(spacing: 11) {
-            DemoArt()
+            DemoAlbumArt()
             VStack(alignment: .leading, spacing: 7) {
-                DemoLine(width: 110, opacity: 0.8)
-                DemoLine(width: 70, opacity: 0.3)
+                DemoSkeletonLine(width: 110, opacity: 0.8)
+                DemoSkeletonLine(width: 70, opacity: 0.3)
             }
             Spacer(minLength: 0)
         }
@@ -420,13 +420,7 @@ private struct HUDDemo: View {
                 .font(.system(size: 13))
                 .foregroundStyle(.white)
                 .frame(width: 18)
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color.white.opacity(0.16))
-                    Capsule().fill(Color.white).frame(width: geo.size.width * fraction)
-                }
-            }
-            .frame(height: 6)
+            DemoProgressBar(fraction: fraction, width: 200, height: 6, fill: .white)
         }
     }
 }
@@ -489,13 +483,13 @@ private struct TodayDemo: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 7) {
                     Circle().fill(Island.focus).frame(width: 6, height: 6)
-                    DemoLine(width: 130, opacity: 0.7)
+                    DemoSkeletonLine(width: 130, opacity: 0.7)
                 }
                 HStack(spacing: 7) {
                     RoundedRectangle(cornerRadius: 2, style: .continuous)
                         .strokeBorder(Island.charge, lineWidth: 1.4)
                         .frame(width: 6, height: 6)
-                    DemoLine(width: 100, opacity: 0.7)
+                    DemoSkeletonLine(width: 100, opacity: 0.7)
                 }
             }
             Spacer(minLength: 0)
@@ -513,62 +507,3 @@ private struct DoneDemo: View {
     }
 }
 
-// MARK: - Shared demo building blocks
-
-private struct DemoArt: View {
-    var body: some View {
-        RoundedRectangle(cornerRadius: 9, style: .continuous)
-            .fill(LinearGradient(
-                colors: [
-                    Color(red: 1.0, green: 0.55, blue: 0.2),
-                    Color(red: 0.95, green: 0.3, blue: 0.55),
-                    Color(red: 0.55, green: 0.3, blue: 0.85),
-                ],
-                startPoint: .topLeading, endPoint: .bottomTrailing))
-            .frame(width: 38, height: 38)
-    }
-}
-
-private struct DemoLine: View {
-    let width: CGFloat
-    let opacity: Double
-    var body: some View {
-        Capsule()
-            .fill(Color.white.opacity(opacity))
-            .frame(width: width, height: 6)
-    }
-}
-
-// MARK: - Shape
-
-/// A rectangle with only its two BOTTOM corners rounded — the demo notch hangs flush
-/// off the top edge, just like the real one hugs the bezel. Local to onboarding so we
-/// don't reach into `SettingsNotchPreview`'s private shape.
-private struct OnboardingBottomRoundedRect: InsettableShape {
-    var radius: CGFloat
-    var inset: CGFloat = 0
-
-    func path(in rect: CGRect) -> Path {
-        let r = rect.insetBy(dx: inset, dy: inset)
-        let radius = min(self.radius, min(r.width, r.height) / 2)
-        var p = Path()
-        p.move(to: CGPoint(x: r.minX, y: r.minY))
-        p.addLine(to: CGPoint(x: r.maxX, y: r.minY))
-        p.addLine(to: CGPoint(x: r.maxX, y: r.maxY - radius))
-        p.addArc(
-            center: CGPoint(x: r.maxX - radius, y: r.maxY - radius),
-            radius: radius, startAngle: .degrees(0), endAngle: .degrees(90), clockwise: false)
-        p.addLine(to: CGPoint(x: r.minX + radius, y: r.maxY))
-        p.addArc(
-            center: CGPoint(x: r.minX + radius, y: r.maxY - radius),
-            radius: radius, startAngle: .degrees(90), endAngle: .degrees(180), clockwise: false)
-        p.closeSubpath()
-        return p
-    }
-
-    func inset(by amount: CGFloat) -> some InsettableShape {
-        var copy = self
-        copy.inset += amount
-        return copy
-    }
-}

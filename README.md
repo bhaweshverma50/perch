@@ -21,7 +21,7 @@ menu-bar items the notch hides. Leave, and it melts back into the bezel.
 ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-111?style=flat-square)
 ![Swift 5.9](https://img.shields.io/badge/Swift-5.9-F05138?style=flat-square)
 ![SwiftUI + AppKit](https://img.shields.io/badge/SwiftUI%20%2B%20AppKit-111?style=flat-square)
-![60 tests](https://img.shields.io/badge/tests-60%20passing-3fb950?style=flat-square)
+![168 tests](https://img.shields.io/badge/tests-168%20passing-3fb950?style=flat-square)
 
 </div>
 
@@ -119,7 +119,7 @@ at the top-center on any other display.
 ## Tests
 
 ```bash
-swift test   # 60 tests — geometry, phase machine, media-stream parsing, swipe accel, …
+swift test   # 168 tests — geometry, phase machine, media-stream parsing, swipe accel, …
 ```
 
 ## Status & credits

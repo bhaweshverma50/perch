@@ -99,11 +99,11 @@ struct SettingsNotchPreview: View {
     // .appearance — "Live activity": art + skeleton lines + progress + spectrogram.
     private var liveActivity: some View {
         HStack(spacing: 11) {
-            albumArt
+            DemoAlbumArt()
             VStack(alignment: .leading, spacing: 6) {
-                skeletonLine(width: 96, opacity: 0.8)
-                skeletonLine(width: 60, opacity: 0.3)
-                progressBar(fraction: 0.42)
+                DemoSkeletonLine(width: 96, opacity: 0.8)
+                DemoSkeletonLine(width: 60, opacity: 0.3)
+                DemoProgressBar(fraction: 0.42)
             }
             Spacer(minLength: 0)
             Spectrogram(coloured: settings.colouredSpectrogram)
@@ -116,11 +116,11 @@ struct SettingsNotchPreview: View {
     private var mediaPlayer: some View {
         VStack(spacing: 10) {
             HStack(spacing: 11) {
-                albumArt
+                DemoAlbumArt()
                 VStack(alignment: .leading, spacing: 6) {
-                    skeletonLine(width: 120, opacity: 0.8)
-                    skeletonLine(width: 78, opacity: 0.3)
-                    progressBar(fraction: 0.42)
+                    DemoSkeletonLine(width: 120, opacity: 0.8)
+                    DemoSkeletonLine(width: 78, opacity: 0.3)
+                    DemoProgressBar(fraction: 0.42)
                 }
                 Spacer(minLength: 0)
             }
@@ -149,13 +149,13 @@ struct SettingsNotchPreview: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 7) {
                     Circle().fill(Island.accent).frame(width: 6, height: 6)
-                    skeletonLine(width: 130, opacity: 0.7)
+                    DemoSkeletonLine(width: 130, opacity: 0.7)
                 }
                 HStack(spacing: 7) {
                     RoundedRectangle(cornerRadius: 2, style: .continuous)
                         .strokeBorder(Color(red: 0.2, green: 0.84, blue: 0.29), lineWidth: 1.4)
                         .frame(width: 6, height: 6)
-                    skeletonLine(width: 100, opacity: 0.7)
+                    DemoSkeletonLine(width: 100, opacity: 0.7)
                 }
             }
             Spacer(minLength: 0)
@@ -205,9 +205,9 @@ struct SettingsNotchPreview: View {
     // .shelf — "Shelf": two dashed drop zones (AirDrop + Drop files).
     private var shelf: some View {
         HStack(spacing: 10) {
-            dropZone(symbol: "square.and.arrow.up", label: "AirDrop")
+            DemoDropZone(symbol: "square.and.arrow.up", label: "AirDrop")
                 .frame(width: 70)
-            dropZone(symbol: "arrow.down.to.line", label: "Drop files")
+            DemoDropZone(symbol: "arrow.down.to.line", label: "Drop files")
                 .frame(maxWidth: .infinity)
         }
         .frame(height: 56)
@@ -252,58 +252,10 @@ struct SettingsNotchPreview: View {
 
     // MARK: - Shared building blocks
 
-    private var albumArt: some View {
-        RoundedRectangle(cornerRadius: 9, style: .continuous)
-            .fill(LinearGradient(
-                colors: [
-                    Color(red: 1.0, green: 0.55, blue: 0.2),   // orange
-                    Color(red: 0.95, green: 0.3, blue: 0.55),  // pink
-                    Color(red: 0.55, green: 0.3, blue: 0.85),  // purple
-                ],
-                startPoint: .topLeading, endPoint: .bottomTrailing
-            ))
-            .frame(width: 38, height: 38)
-    }
-
-    private func skeletonLine(width: CGFloat, opacity: Double) -> some View {
-        Capsule()
-            .fill(Color.white.opacity(opacity))
-            .frame(width: width, height: 6)
-    }
-
-    private func progressBar(fraction: CGFloat) -> some View {
-        GeometryReader { geo in
-            ZStack(alignment: .leading) {
-                Capsule().fill(Color.white.opacity(0.18))
-                Capsule().fill(Island.accent).frame(width: geo.size.width * fraction)
-            }
-        }
-        .frame(width: 120, height: 3)
-    }
-
     private func transport(_ symbol: String, size: CGFloat) -> some View {
         Image(systemName: symbol)
             .font(.system(size: size, weight: .medium))
             .foregroundStyle(Color.white.opacity(0.85))
-    }
-
-    private func dropZone(symbol: String, label: String) -> some View {
-        VStack(spacing: 5) {
-            Image(systemName: symbol)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(Color.white.opacity(0.5))
-            Text(label)
-                .font(.system(size: 9))
-                .foregroundStyle(Island.tertiary)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(
-                    Color.white.opacity(0.22),
-                    style: StrokeStyle(lineWidth: 1.4, dash: [4])
-                )
-        )
     }
 }
 
@@ -324,41 +276,6 @@ private struct Spectrogram: View {
                     .frame(width: 2.5, height: max(3, 22 * heights[i]))
             }
         }
-    }
-}
-
-// MARK: - Shapes
-
-/// A rectangle with only its two BOTTOM corners rounded — the notch hangs flush off
-/// the top edge of the preview, just like the real one hugs the bezel.
-private struct BottomRoundedRect: InsettableShape {
-    var radius: CGFloat
-    var inset: CGFloat = 0
-
-    func path(in rect: CGRect) -> Path {
-        let r = rect.insetBy(dx: inset, dy: inset)
-        let radius = min(self.radius, min(r.width, r.height) / 2)
-        var p = Path()
-        p.move(to: CGPoint(x: r.minX, y: r.minY))
-        p.addLine(to: CGPoint(x: r.maxX, y: r.minY))
-        p.addLine(to: CGPoint(x: r.maxX, y: r.maxY - radius))
-        p.addArc(
-            center: CGPoint(x: r.maxX - radius, y: r.maxY - radius),
-            radius: radius, startAngle: .degrees(0), endAngle: .degrees(90), clockwise: false
-        )
-        p.addLine(to: CGPoint(x: r.minX + radius, y: r.maxY))
-        p.addArc(
-            center: CGPoint(x: r.minX + radius, y: r.maxY - radius),
-            radius: radius, startAngle: .degrees(90), endAngle: .degrees(180), clockwise: false
-        )
-        p.closeSubpath()
-        return p
-    }
-
-    func inset(by amount: CGFloat) -> some InsettableShape {
-        var copy = self
-        copy.inset += amount
-        return copy
     }
 }
 

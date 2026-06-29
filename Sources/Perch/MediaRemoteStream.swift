@@ -1,4 +1,7 @@
 import AppKit
+import os
+
+private let log = Logger(subsystem: "com.perch.app", category: "MediaRemote")
 
 /// Real-time, app-agnostic now-playing via the vendored mediaremote-adapter:
 /// `/usr/bin/perl` (an entitled Apple platform binary) loads the adapter framework
@@ -113,6 +116,7 @@ final class MediaRemoteStream {
                 let ranFor = Date().timeIntervalSince(self.lastSpawnAt)
                 if ranFor > 30 { self.respawnCount = 0 } else { self.respawnCount += 1 }
                 guard self.respawnCount <= 5 else {
+                    log.error("media stream gave up after \(self.respawnCount) rapid respawns — falling back to AppleScript")
                     self.stopped = true
                     self.onUnavailable?()
                     return
@@ -131,9 +135,11 @@ final class MediaRemoteStream {
         } catch {
             // A failed exec dies before the termination handler exists — without
             // this the stream goes dark silently with polling still disabled.
+            log.error("media stream exec failed: \(error.localizedDescription, privacy: .public)")
             process = nil
             respawnCount += 1
             guard respawnCount <= 5 else {
+                log.error("media stream exec failed \(self.respawnCount) times — falling back to AppleScript")
                 stopped = true
                 onUnavailable?()
                 return
@@ -197,7 +203,7 @@ final class MediaRemoteStream {
             album: payload["album"] as? String ?? "",
             playing: payload["playing"] as? Bool ?? false,
             elapsed: payload["elapsedTime"] as? Double ?? 0,
-            elapsedAt: (payload["timestamp"] as? String).flatMap(Self.isoFormatter.date(from:)) ?? Date(),
+            elapsedAt: (payload["timestamp"] as? String).flatMap(Self.parseISO8601) ?? Date(),
             duration: payload["duration"] as? Double ?? 0,
             appBundleID: payload["bundleIdentifier"] as? String,
             artwork: artwork,
@@ -205,7 +211,14 @@ final class MediaRemoteStream {
             parentBundleID: payload["parentApplicationBundleIdentifier"] as? String)
     }
 
+    /// Cached: parsing on a shared, immutable `ISO8601DateFormatter` is thread-safe, and
+    /// the formatter is heavyweight to build — `snapshot(from:)` runs on the stream's
+    /// serial queue once per diff, so a fresh formatter per call churned the hot path.
     nonisolated private static let isoFormatter = ISO8601DateFormatter()
+
+    nonisolated private static func parseISO8601(_ raw: String) -> Date? {
+        isoFormatter.date(from: raw)
+    }
 
     // MARK: Commands (fire-and-forget, short-lived perl invocations)
 

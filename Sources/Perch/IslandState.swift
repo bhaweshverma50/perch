@@ -1,6 +1,9 @@
 import AppKit
 import Combine
 import SwiftUI
+import os
+
+private let log = Logger(subsystem: "com.perch.app", category: "IslandState")
 
 enum IslandTab: String, CaseIterable, Identifiable {
     case shelf, media, clipboard, today, shortcuts, cam, bar
@@ -116,97 +119,18 @@ final class IslandState: ObservableObject {
     /// track gaps and quick pauses don't slam the island shut and reopen it.
     private var lingerUntil: Date = .distantPast
     private var bag = Set<AnyCancellable>()
+    private let observers = IslandObservers()
 
     init() {
-        // Forwarded clicks must not land on our own floating panel.
-        menuBar.collapseIsland = { [weak self] in self?.collapseNow() }
+        // Delegate all Combine wiring to the coordinator.
+        observers.bind(
+            state: self, settings: settings, media: media,
+            pomodoro: pomodoro, clipboard: clipboard, hud: hud,
+            brightness: brightness, power: power, today: today,
+            weather: weather, lyrics: lyrics, menuBar: menuBar
+        )
 
-        // Hull-relevant EDGES only (each sink re-derives the resting phase and/or
-        // re-publishes for hull sizing). Continuous values stay with leaf views.
-        pomodoro.$isRunning.removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.restingChanged() }
-            .store(in: &bag)
-        // Focus session ends (running → stopped) → a relief beat as the face reappears.
-        pomodoro.$isRunning.removeDuplicates().dropFirst()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] running in if !running { self?.emitFaceEvent(.focusEnded) } }
-            .store(in: &bag)
-        // Something copied (clip count grows) → a quick "noticed" glance while idle.
-        clipboard.$items.map(\.count)
-            .scan((prev: -1, cur: 0)) { ($0.cur, $1) }
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] pair in
-                if pair.prev >= 0 && pair.cur > pair.prev { self?.emitFaceEvent(.copied) }
-            }
-            .store(in: &bag)
-        media.$isPlaying.removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] playing in self?.mediaPlayingChanged(playing) }
-            .store(in: &bag)
-        // A track change flashes the title as a sneak peek, then it settles back to
-        // art + EQ. dropFirst so the initial title on launch doesn't fire one.
-        media.$trackTitle.removeDuplicates().dropFirst()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.flashSneakPeek() }
-            .store(in: &bag)
-        // Fetch lyrics on every track change (no dropFirst — the first track counts).
-        media.$trackTitle.removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.refreshLyrics() }
-            .store(in: &bag)
-        settings.$showLyrics.removeDuplicates().dropFirst()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.refreshLyrics() }
-            .store(in: &bag)
-        hud.$event.map { $0 != nil }.removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.restingChanged() }
-            .store(in: &bag)
-        brightness.$event.map { $0 != nil }.removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.restingChanged() }
-            .store(in: &bag)
-        power.$event.map { $0 != nil }.removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.restingChanged() }
-            .store(in: &bag)
-        // Counts that feed hull sizing (content-hugging heights/widths).
-        menuBar.objectWillChange
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.objectWillChange.send() }
-            .store(in: &bag)
-        clipboard.$items.map(\.isEmpty).removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.objectWillChange.send() }
-            .store(in: &bag)
-        // The media-tab "Home" dashboard gates feed the hull width — reflow the open
-        // island (with the morph spring) when the mirror is toggled or Today is
-        // enabled/disabled, so the calendar/mirror column appears/leaves smoothly.
-        settings.$mirrorEnabled.removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in withAnimation(Motion.tabMorph) { self?.objectWillChange.send() } }
-            .store(in: &bag)
-        settings.$enabledTabs.map { $0.contains(.today) }.removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in withAnimation(Motion.tabMorph) { self?.objectWillChange.send() } }
-            .store(in: &bag)
-        // Toggling the idle face flips the idle hull (chin appears/leaves) — re-fire
-        // the resting path so the panel resizes and the view rebuilds immediately,
-        // not just on the next unrelated phase change.
-        settings.$idleFaceEnabled.removeDuplicates().dropFirst()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.restingChanged() }
-            .store(in: &bag)
-        // Module toggles can remove the active tab out from under us.
-        settings.$enabledTabs
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] tabs in
-                guard let self, self.tab != .bar, !tabs.contains(self.tab) else { return }
-                self.tab = self.railTabs.first ?? .media
-            }
-            .store(in: &bag)
-
+        // Start long-lived monitors.
         media.startAmbientPolling()
         hud.start()
         power.start()
@@ -224,80 +148,10 @@ final class IslandState: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.brightness.refreshCapability() }
             .store(in: &bag)
-        hud.brightnessShouldSwallow = { [weak brightness = brightness] _ in brightness?.canControlNow() ?? false }
-        hud.brightnessApply = { [weak brightness = brightness] key in brightness?.apply(key) }
-
-        // The tap runs when EITHER source wants it; the per-key shouldSwallow decides
-        // which keys to consume. Keep HUDMonitor's volume flag in sync so volume keys
-        // pass through when only brightness suppression is on (and vice-versa).
-        hud.setVolumeSuppression(settings.suppressVolumeHUD)
-        if settings.suppressVolumeHUD || settings.suppressBrightnessHUD { hud.startSuppression() }
-        // @Published fires the current value on subscribe; .dropFirst() so the explicit
-        // wiring above isn't doubled — the sinks handle SUBSEQUENT toggles. Both sinks
-        // re-evaluate the "either on?" gate so toggling one never strands the tap.
-        settings.$suppressVolumeHUD
-            .dropFirst()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] on in
-                guard let self else { return }
-                self.hud.setVolumeSuppression(on)
-                self.refreshSuppressionTap()
-            }
-            .store(in: &bag)
-        settings.$suppressBrightnessHUD
-            .dropFirst()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] on in
-                guard let self else { return }
-                self.brightness.setEnabled(on)
-                self.refreshSuppressionTap()
-            }
-            .store(in: &bag)
-
-        // Keep the calendar fresh WITHOUT needing the Today tab opened — the home
-        // dashboard column reads `today.events`, so pull now, on a timer, and whenever
-        // a calendar filter changes. (This is why the column was invisible before: the
-        // only fetch lived in the Today tab's .task.)
-        today.scheduleRefresh()
-        Timer.publish(every: 90, on: .main, in: .common).autoconnect()
-            .sink { [weak self] _ in self?.today.scheduleRefresh() }
-            .store(in: &bag)
-        Publishers.MergeMany(
-            settings.$enabledCalendars.map { _ in () }.eraseToAnyPublisher(),
-            settings.$hideAllDayEvents.map { _ in () }.eraseToAnyPublisher(),
-            settings.$remindersEnabled.map { _ in () }.eraseToAnyPublisher(),
-            settings.$hideCompletedReminders.map { _ in () }.eraseToAnyPublisher()
+        // Wire HUD suppression tap (needs the brightness reference).
+        observers.bindSuppression(
+            state: self, settings: settings, hud: hud, brightness: brightness
         )
-        .receive(on: DispatchQueue.main)
-        .sink { [weak self] in self?.today.scheduleRefresh() }
-        .store(in: &bag)
-        // The Show-Calendar toggle flips `dashWantsCalendar` (which lives here) — reflow
-        // the open island so the dashboard column animates in/out. (Column CONTENT
-        // updates on its own: the view observes `today` directly.)
-        settings.$showCalendar.removeDuplicates().dropFirst()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in withAnimation(Motion.tabMorph) { self?.objectWillChange.send() } }
-            .store(in: &bag)
-
-        // Weather: pull now, every 20 min, and whenever a weather setting changes.
-        weather.scheduleRefresh()
-        Timer.publish(every: 1200, on: .main, in: .common).autoconnect()
-            .sink { [weak self] _ in self?.weather.scheduleRefresh() }
-            .store(in: &bag)
-        Publishers.MergeMany(
-            settings.$weatherEnabled.map { _ in () }.eraseToAnyPublisher(),
-            settings.$weatherUnit.map { _ in () }.eraseToAnyPublisher(),
-            settings.$weatherLocationMode.map { _ in () }.eraseToAnyPublisher(),
-            settings.$weatherManualCity.debounce(for: .seconds(1), scheduler: DispatchQueue.main).map { _ in () }.eraseToAnyPublisher()
-        )
-        .receive(on: DispatchQueue.main)
-        .sink { [weak self] in self?.weather.scheduleRefresh() }   // coalesced (cancels prior)
-        .store(in: &bag)
-        // weatherEnabled flips `dashWantsWeather` (lives here) — reflow the hull.
-        settings.$weatherEnabled.removeDuplicates().dropFirst()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in withAnimation(Motion.tabMorph) { self?.objectWillChange.send() } }
-            .store(in: &bag)
 
         // Restore the last-used tab when the user opts in; otherwise the @Published
         // default (.media) stands. Only honor a still-valid rail tab so a saved tab
@@ -308,12 +162,13 @@ final class IslandState: ObservableObject {
            railTabs.contains(saved) {
             tab = saved
         }
+        log.info("IslandState initialized")
     }
 
     /// Run the media-key tap iff EITHER suppression source is on. Idempotent:
     /// startSuppression()/stop() guard internally, and starting re-wires the
     /// per-key predicates from the latest flags.
-    private func refreshSuppressionTap() {
+    func refreshSuppressionTap() {
         if settings.suppressVolumeHUD || settings.suppressBrightnessHUD {
             hud.startSuppression()
         } else {
@@ -350,7 +205,7 @@ final class IslandState: ObservableObject {
 
     /// Flash the title for `mediaInactivityTimeout` seconds, then settle back to art +
     /// EQ. No-op while expanded (the title is already on screen) or paused.
-    private func flashSneakPeek() {
+    func flashSneakPeek() {
         guard settings.showMusicLiveActivity, settings.sneakPeekEnabled,
               media.isPlaying, phase != .expanded else { return }
         sneakWork?.cancel()
@@ -362,7 +217,7 @@ final class IslandState: ObservableObject {
     }
 
     /// Fire a one-shot face beat; auto-clears so the next appearance doesn't replay it.
-    private func emitFaceEvent(_ e: FaceEvent) {
+    func emitFaceEvent(_ e: FaceEvent) {
         faceEvent = e
         faceEventWork?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.faceEvent = .none }
@@ -370,12 +225,12 @@ final class IslandState: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.2, execute: work)
     }
 
-    private func refreshLyrics() {
+    func refreshLyrics() {
         lyrics.update(title: media.trackTitle, artist: media.trackArtist,
                       album: media.trackAlbum, duration: media.durationSeconds)
     }
 
-    private func setSneaking(_ on: Bool) {
+    func setSneaking(_ on: Bool) {
         guard sneaking != on else { return }
         withAnimation(Motion.restingMorph) { sneaking = on }
         onPhaseChange?(phase)   // grow/shrink the compact hull for the title slot
@@ -402,14 +257,14 @@ final class IslandState: ObservableObject {
     /// stops. Never interrupts an expanded (interacting) island. Re-fires the
     /// phase hook even without a phase change: the resting HULL can grow within
     /// a phase (HUD-only compact → media compact) and the panel must keep up.
-    private func restingChanged() {
+    func restingChanged() {
         withAnimation(Motion.restingMorph) { objectWillChange.send() }
         guard phase != .expanded else { return }
         setPhase(restingPhase)
         onPhaseChange?(phase)
     }
 
-    private func mediaPlayingChanged(_ playing: Bool) {
+    func mediaPlayingChanged(_ playing: Bool) {
         lingerWork?.cancel()
         lingerWork = nil
         if !playing {

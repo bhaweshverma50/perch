@@ -1,6 +1,9 @@
 import AppKit
 import ApplicationServices
 import ScreenCaptureKit
+import os
+
+private let log = Logger(subsystem: "com.perch.app", category: "MenuBar")
 
 // MARK: - Pure classification (unit-tested)
 
@@ -155,6 +158,7 @@ final class MenuBarItemsModel: ObservableObject {
             for i in vis.indices { vis[i].image = imageCache[vis[i].id] }
             for i in hid.indices { hid[i].image = imageCache[hid[i].id] }
         } catch {
+            log.error("Menu-bar capture failed: \(error.localizedDescription, privacy: .public)")
             note = "Couldn't capture the menu bar (\(error.localizedDescription))"
         }
 

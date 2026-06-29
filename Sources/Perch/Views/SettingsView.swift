@@ -628,8 +628,7 @@ private struct AboutPanel: View {
 
         SettingsGroup {
             Button {
-                // TODO: real Perch repo URL
-                NSWorkspace.shared.open(URL(string: "https://github.com/")!)
+                NSWorkspace.shared.open(URL(string: "https://github.com/bhaweshverma50/perch")!)
             } label: {
                 SettingsRow("GitHub") {
                     Image(systemName: "arrow.up.right")

@@ -36,6 +36,7 @@ struct IdleFace: View {
     @State private var irritatedUntil: TimeInterval = 0   // tap-spam → brief irritation
     @State private var eventKind: FaceEvent = .none       // active one-shot beat
     @State private var eventUntil: TimeInterval = 0
+    @State private var isDormant = false                  // asleep + idle → pause the timeline
 
     private let maxGlance: CGFloat = 3
     private let bezelGap: CGFloat = 6             // room above the eyes for brows / accents
@@ -45,8 +46,20 @@ struct IdleFace: View {
     private var eyeGap: CGFloat { CGFloat(settings.idleFaceEyeGap) }
     private var bottomInset: CGFloat { max(0, lipHeight - eyeSize.height - bezelGap) }
 
+    /// Pause the 30fps timeline when the face is dormant and nothing live needs it.
+    /// `isDormant` is latched from inside the tick (dormancy needs the motor's idle
+    /// clock, which only advances on a tick); the live signals are re-checked here so
+    /// hover / music / mic-cam / a beat / a tap resumes the face on the very next render.
+    private var facePaused: Bool {
+        if Motion.reduceMotion { return true }
+        let now = Date().timeIntervalSinceReferenceDate
+        let playing = media.isPlaying && settings.showMusicLiveActivity
+        let hasEvent = now < eventUntil || now < irritatedUntil
+        return isDormant && !hovering && !playing && !av.isActive && !hasEvent && !boop
+    }
+
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: Motion.reduceMotion)) { tl in
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: facePaused)) { tl in
             let t = tl.date.timeIntervalSinceReferenceDate
             let cursor = NSEvent.mouseLocation
             let frame = motor.advance(now: t, cursor: cursor, hovering: hovering)
@@ -68,6 +81,10 @@ struct IdleFace: View {
 
             let awake = mood == .alert || mood == .relaxed
             let playing = media.isPlaying && settings.showMusicLiveActivity
+
+            // Latch dormancy from inside the tick (it needs the motor's idle clock). The
+            // `let _ =` keeps it a declaration so the ViewBuilder doesn't treat it as content.
+            let _ = syncDormancy(mood: mood, playing: playing, t: t)
             let blink = Motion.reduceMotion ? 1.0 : Self.blinkScale(at: t)
             let lid: CGFloat = {
                 switch state {
@@ -239,6 +256,17 @@ struct IdleFace: View {
     static let heartColor = Color(red: 1.0, green: 0.42, blue: 0.62)
     static let angryColor = Color(red: 1.0, green: 0.40, blue: 0.35)
     static let cheerColor = Color(red: 0.32, green: 0.82, blue: 0.46)
+
+    /// Recompute dormancy and latch it. Deferred (`@State` setter is nonmutating, the
+    /// async hop runs after this render) so it's safe to call from the timeline body and
+    /// only fires on the edge — entering or leaving dormancy — never every frame.
+    private func syncDormancy(mood: Mood, playing: Bool, t: TimeInterval) {
+        let nowDormant = Self.dormant(mood: mood, hovering: hovering, playing: playing,
+                                      avActive: av.isActive,
+                                      hasEvent: t < eventUntil || t < irritatedUntil,
+                                      boop: boop)
+        if nowDormant != isDormant { DispatchQueue.main.async { isDormant = nowDormant } }
+    }
 
     /// Start a one-shot beat. `onAppear` catches a focus-end fired as the face returns;
     /// `onChange` catches copies that happen while it's already on screen.

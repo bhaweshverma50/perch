@@ -1,5 +1,8 @@
 import AppKit
 import Combine
+import os
+
+private let log = Logger(subsystem: "com.perch.app", category: "MediaBridge")
 
 /// Controls Music/Spotify via AppleScript (the only public route to other apps' media).
 /// First use prompts for Automation permission per app. Two polling gears: a slow
@@ -8,6 +11,14 @@ import Combine
 /// when one is), and a faster gear while the Media tab is open.
 @MainActor
 final class MediaBridge: ObservableObject {
+
+    /// Escape a string for safe interpolation inside an AppleScript double-quoted
+    /// literal. Backslashes and double quotes are the two characters that break out
+    /// of a string boundary — the same escaping rules as `NSAppleScript` itself.
+    nonisolated static func escapeAS(_ s: String) -> String {
+        s.replacingOccurrences(of: "\\", with: "\\\\")
+         .replacingOccurrences(of: "\"", with: "\\\"")
+    }
     @Published private(set) var trackTitle: String = "—"
     @Published private(set) var trackArtist: String = ""
     /// Album name — sharpens the lyrics match. Free on the stream path (the adapter
@@ -76,13 +87,16 @@ final class MediaBridge: ObservableObject {
         guard stream == nil, !isAttaching else { return }
         guard !probeFailed else { startPolling(interval: 3.0); return }
         isAttaching = true
+        log.info("Probing MediaRemote stream entitlement")
         Task { [weak self] in
             let entitled = await MediaRemoteStream.probe()
             guard let self else { return }
             self.isAttaching = false
             if entitled {
+                log.info("MediaRemote stream entitled — attaching")
                 self.attachStream()
             } else {
+                log.notice("MediaRemote probe failed — falling back to AppleScript polling")
                 self.probeFailed = true
                 self.startPolling(interval: 3.0)
             }
@@ -107,6 +121,7 @@ final class MediaBridge: ObservableObject {
     /// The stream gave up (rapid respawn failures) — drop to AppleScript polling
     /// rather than going dark.
     private func streamFailed() {
+        log.warning("MediaRemote stream failed — dropping to AppleScript polling")
         stream = nil
         streamActive = false
         positionTicker = nil
@@ -189,9 +204,9 @@ final class MediaBridge: ObservableObject {
     func toggleShuffle() {
         switch sourceBundleID {
         case "com.spotify.client":
-            runScript("tell application \"Spotify\" to set shuffling to not shuffling")
+            runScript("tell application \"\(Self.escapeAS(Player.spotify.rawValue))\" to set shuffling to not shuffling")
         case "com.apple.Music":
-            runScript("tell application \"Music\" to set shuffle enabled to not (shuffle enabled)")
+            runScript("tell application \"\(Self.escapeAS(Player.music.rawValue))\" to set shuffle enabled to not (shuffle enabled)")
         default: break
         }
     }
@@ -200,7 +215,7 @@ final class MediaBridge: ObservableObject {
     /// for it). Best-effort; the heart's fill is an optimistic local hint either way.
     func toggleLike() {
         guard sourceBundleID == "com.apple.Music" else { return }
-        runScript("tell application \"Music\" to set loved of current track to not (loved of current track)")
+        runScript("tell application \"\(Self.escapeAS(Player.music.rawValue))\" to set loved of current track to not (loved of current track)")
     }
 
     /// Fire-and-forget AppleScript on a background osascript (Apple Events attribute to
@@ -241,8 +256,9 @@ final class MediaBridge: ObservableObject {
         sourceBundleID = player.bundleID
         // NB: "st" is a RESERVED AppleScript token (the ordinal suffix in 1st) —
         // a variable named st fails to compile and NSAppleScript just returns nil.
+        let escapedPlayer = Self.escapeAS(player.rawValue)
         let script = """
-        tell application "\(player.rawValue)"
+        tell application "\(escapedPlayer)"
             set playFlag to "0"
             if player state is playing then set playFlag to "1"
             try
@@ -272,7 +288,10 @@ final class MediaBridge: ObservableObject {
             guard !self.streamActive else { return }
             guard let out,
                   let now = Self.parseNowPlaying(out, durationIsMilliseconds: isSpotify)
-            else { return }
+            else {
+                log.debug("AppleScript poll returned nil or unparseable output")
+                return
+            }
             self.isPlaying = now.playing
             self.trackTitle = now.title
             self.trackArtist = now.artist
@@ -293,10 +312,16 @@ final class MediaBridge: ObservableObject {
             let pipe = Pipe()
             p.standardOutput = pipe
             p.standardError = FileHandle.nullDevice
-            do { try p.run() } catch { return nil }
+            do { try p.run() } catch {
+                log.error("osascript launch failed: \(error.localizedDescription, privacy: .public)")
+                return nil
+            }
             let data = pipe.fileHandleForReading.readDataToEndOfFile()
             p.waitUntilExit()
-            guard p.terminationStatus == 0 else { return nil }
+            guard p.terminationStatus == 0 else {
+                log.error("osascript exited non-zero (\(p.terminationStatus))")
+                return nil
+            }
             return String(data: data, encoding: .utf8)?
                 .trimmingCharacters(in: .whitespacesAndNewlines)
         }.value
@@ -349,7 +374,7 @@ final class MediaBridge: ObservableObject {
                 // Spotify exposes a CDN URL. HTTPS only, capped payload: the URL
                 // string comes from another process.
                 guard let urlString = await Self.runOsascript(
-                        "tell application \"Spotify\" to get artwork url of current track"),
+                        "tell application \"\(Self.escapeAS(Player.spotify.rawValue))\" to get artwork url of current track"),
                       let url = URL(string: urlString),
                       url.scheme == "https",
                       let data = try? await URLSession.shared.data(from: url).0,
@@ -363,7 +388,7 @@ final class MediaBridge: ObservableObject {
                 // Music returns raw picture bytes; osascript prints the descriptor
                 // as «data tdta4A50…» — hex-decode it back into image bytes.
                 guard let out = await Self.runOsascript("""
-                    tell application "Music" to get data of artwork 1 of current track
+                    tell application "\(Self.escapeAS(Player.music.rawValue))" to get data of artwork 1 of current track
                     """),
                       let data = Self.decodeDescriptorHex(out) else { return }
                 guard let self, self.artworkKey == key else { return }
@@ -395,8 +420,9 @@ final class MediaBridge: ObservableObject {
     /// UI trues up without waiting for the next ambient poll.
     private func run(_ command: String) {
         guard let player = activePlayer else { return }
+        let escapedPlayer = Self.escapeAS(player.rawValue)
         Task { [weak self] in
-            _ = await Self.runOsascript("tell application \"\(player.rawValue)\" to \(command)")
+            _ = await Self.runOsascript("tell application \"\(escapedPlayer)\" to \(command)")
             self?.refresh()
         }
     }

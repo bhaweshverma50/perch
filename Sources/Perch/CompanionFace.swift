@@ -24,6 +24,16 @@ extension IdleFace {
         if idleSeconds < sleepAfter { return .dozing }
         return .asleep
     }
+
+    /// The face is dormant — and its 30fps `TimelineView` can pause — only when it's
+    /// fully asleep AND nothing live needs animating. Any of these signals keeps it
+    /// running (and so resumes it): pointer hover, music, mic/cam, an active one-shot
+    /// beat, or a fresh tap. Pure → unit-tested; the view latches on it and re-checks
+    /// the live signals each render so a wake is instant.
+    nonisolated static func dormant(mood: Mood, hovering: Bool, playing: Bool,
+                                    avActive: Bool, hasEvent: Bool, boop: Bool) -> Bool {
+        mood == .asleep && !hovering && !playing && !avActive && !hasEvent && !boop
+    }
 }
 
 /// Per-frame glue for the idle face: threads idle-dwell and the pet detector across

@@ -1,5 +1,8 @@
 import Foundation
 import Combine
+import os
+
+private let log = Logger(subsystem: "com.perch.app", category: "Lyrics")
 
 /// Fetches synced lyrics from LRCLIB (lrclib.net) — free, no key, no rate limit — by the
 /// now-playing metadata, parses the LRC, and exposes the line to show at a given
@@ -61,6 +64,7 @@ final class LyricsService: ObservableObject {
             // Cache real answers (incl. genuine misses) but NOT transient network
             // failures — those should retry next time the track plays.
             if case .offline = result {} else { self.cache.setObject(Box(result), forKey: key as NSString) }
+            log.debug("Lyrics for '\(title, privacy: .public)' by '\(artist, privacy: .public)': \(String(describing: result), privacy: .public)")
             self.state = result
         }
     }
