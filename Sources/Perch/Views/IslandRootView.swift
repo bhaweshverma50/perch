@@ -67,29 +67,18 @@ struct IslandRootView: View {
         return ZStack(alignment: .top) {
             // The springing hull. The hairline edge skips the top: the hull fuses
             // with the bezel, but its sides and bottom need definition against
-            // dark wallpapers (shadow alone vanishes there).
-            shape
-                .fill(.black)
-                .overlay(
-                    EdgeHairline(bottomRadius: radius, topFlare: flare)
-                        .stroke(Island.hairline, lineWidth: 1)
-                        .opacity(showHairline ? 1 : 0)
-                )
-                .frame(width: size.width, height: size.height)
-                // Shadow tracks elevation continuously instead of popping in.
-                .shadow(color: .black.opacity(shadowOpacity(for: phase)),
-                        radius: phase == .expanded ? 18 : 8, y: phase == .expanded ? 8 : 3)
-                // Report the LIVE animated frame — the click-through hit rect tracks
-                // the springing shape instead of snapping to the destination size.
-                .background(
-                    GeometryReader { geo in
-                        Color.clear
-                            .onAppear { state.hullFrameChanged?(geo.frame(in: .global)) }
-                            .onChange(of: geo.frame(in: .global)) { _, f in
-                                state.hullFrameChanged?(f)
-                            }
-                    }
-                )
+            // dark wallpapers (shadow alone vanishes there). Extracted into its own
+            // view that observes `state.audio` directly — nested `@Published`s don't
+            // propagate through `state`, so the ambient accent glow needs its own
+            // observation to pulse with the live level.
+            IslandHull(shape: shape, radius: radius, flare: flare,
+                       showHairline: showHairline, size: size,
+                       shadowColor: .black.opacity(shadowOpacity(for: phase)),
+                       shadowRadius: phase == .expanded ? 18 : 8,
+                       shadowY: phase == .expanded ? 8 : 3,
+                       glowEligible: phase != .idle || isIdleFace,
+                       media: state.media, audio: state.audio,
+                       onFrameChange: { state.hullFrameChanged?($0) })
 
             // Content layer: destination-size boxes, masked by the same springing
             // shape. The `.transaction` strips ambient animation so the boxes SNAP
@@ -155,7 +144,7 @@ struct IslandRootView: View {
         } else if phase == .compact {
             CompactNowPlaying(media: state.media, pomodoro: pomodoro,
                               hud: state.hud, brightness: state.brightness,
-                              power: state.power,
+                              power: state.power, audio: state.audio,
                               notchWidth: geometry.notchWidth,
                               mediaPresent: state.mediaPresent,
                               sneaking: state.sneaking,
@@ -172,7 +161,8 @@ struct IslandRootView: View {
             // Truly idle and nothing else going on: the little blinking face. Built
             // only when the setting is on (gated here, not inside the view).
             IdleFace(notchCenter: idleFaceCenter, lipHeight: IslandMetrics.idleFaceLip,
-                     media: state.media, av: state.av, faceEvent: state.faceEvent)
+                     media: state.media, av: state.av, audio: state.audio,
+                     faceEvent: state.faceEvent)
                 .frame(width: hull(for: .idle).width,
                        height: hull(for: .idle).height)
         } else if geometry.isSynthetic {
@@ -215,6 +205,66 @@ struct IslandRootView: View {
         case .compact: return 0.20
         case .expanded: return 0.35
         }
+    }
+}
+
+/// The black hull plus its hairline, elevation shadow, and an OPTIONAL ambient accent
+/// glow that breathes with live audio. Split out from `IslandRootView` so it can hold
+/// `@ObservedObject var audio` — the monitor is nested inside `IslandState`, whose
+/// `@Published` changes don't propagate the inner ones, so the root view can't see the
+/// level change. Observing the monitor here lets the glow pulse without rebuilding the
+/// whole island. The glow is tasteful and ambient (a small accent shadow, not a strobe);
+/// it appears only while music plays with live audio, on a visible phase, and never under
+/// Reduce Motion (held at zero). `hasLiveAudio == false` ⇒ level is 0 ⇒ no glow.
+private struct IslandHull: View {
+    let shape: IslandShape
+    let radius: CGFloat
+    let flare: CGFloat
+    let showHairline: Bool
+    let size: CGSize
+    let shadowColor: Color
+    let shadowRadius: CGFloat
+    let shadowY: CGFloat
+    /// True on phases where a glow makes sense (anything visible — not bare idle).
+    let glowEligible: Bool
+    @ObservedObject var media: MediaBridge
+    @ObservedObject var audio: AudioLevelMonitor
+    let onFrameChange: (CGRect) -> Void
+
+    /// Ambient glow magnitudes (taste): a faint always-on floor (0.12) lifted up to
+    /// +0.30 by the level, with a 5→13pt radius swell. Small range so it reads as the
+    /// hull quietly breathing with the music, never a flashing halo.
+    private var glowActive: Bool {
+        !Motion.reduceMotion && glowEligible && media.isPlaying && audio.hasLiveAudio
+    }
+    private var glowLevel: CGFloat { glowActive ? CGFloat(audio.level) : 0 }
+
+    var body: some View {
+        shape
+            .fill(.black)
+            .overlay(
+                EdgeHairline(bottomRadius: radius, topFlare: flare)
+                    .stroke(Island.hairline, lineWidth: 1)
+                    .opacity(showHairline ? 1 : 0)
+            )
+            .frame(width: size.width, height: size.height)
+            // Shadow tracks elevation continuously instead of popping in.
+            .shadow(color: shadowColor, radius: shadowRadius, y: shadowY)
+            // Ambient accent glow — breathes with the live level (zero when inactive,
+            // so non-music / sim-fallback / Reduce Motion add nothing).
+            .shadow(color: Island.accent.opacity(glowActive ? 0.12 + glowLevel * 0.30 : 0),
+                    radius: glowActive ? 5 + glowLevel * 8 : 0)
+            // Report the LIVE animated frame — the click-through hit rect tracks
+            // the springing shape instead of snapping to the destination size.
+            .background(
+                GeometryReader { geo in
+                    Color.clear
+                        .onAppear { onFrameChange(geo.frame(in: .global)) }
+                        .onChange(of: geo.frame(in: .global)) { _, f in
+                            onFrameChange(f)
+                        }
+                }
+            )
     }
 }
 

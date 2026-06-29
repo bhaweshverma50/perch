@@ -24,6 +24,10 @@ struct IdleFace: View {
     @ObservedObject var media: MediaBridge
     /// Mic/cam in use → an "aware" watching look (privacy awareness).
     @ObservedObject var av: AVActivityMonitor
+    /// Real audio: scales the music sway by the live level (nested `@Published`s don't
+    /// propagate through `state`, so it's observed here). When `hasLiveAudio` is false
+    /// the level is 0, falling back to the small fixed sway below.
+    @ObservedObject var audio: AudioLevelMonitor
     /// A one-shot beat pushed from IslandState (focus-end relief / clipboard "noticed").
     let faceEvent: FaceEvent
 
@@ -108,7 +112,11 @@ struct IdleFace: View {
             let breathe: CGFloat = mood == .asleep ? 1 + CGFloat(sin(t * .pi * 2 / 4.0)) * 0.04 : 1
             let wiggleX: CGFloat = (petting && !irritated) ? CGFloat(sin(t * .pi * 2 / 0.22)) * 2 : 0
             let shakeX: CGFloat = (state == .irritated && !Motion.reduceMotion) ? CGFloat(sin(t * .pi * 2 / 0.08)) * 1.6 : 0
-            let musicSway: CGFloat = (playing && awake && state == .idle) ? CGFloat(sin(t * .pi * 2 / 0.5)) * 2 : 0
+            // Sway amplitude rides the live level: a small fixed base (2) the sim
+            // already used, lifted up to +4 by real audio (level is 0 when there's no
+            // live capture, so this gracefully falls back to the fixed sway).
+            let musicSway: CGFloat = (playing && awake && state == .idle)
+                ? CGFloat(sin(t * .pi * 2 / 0.5)) * (2 + 4 * CGFloat(audio.level)) : 0
 
             ZStack {
                 HStack(spacing: eyeGap) {
