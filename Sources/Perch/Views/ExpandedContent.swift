@@ -31,18 +31,14 @@ struct ExpandedIsland: View {
             .padding(.horizontal, IslandMetrics.outerPadH)
             .padding(.bottom, IslandMetrics.outerPadBottom)
         }
-        // BEHIND content: the weather sky (gradient + sun/moon + sky clouds) when weather
-        // is on; otherwise the media-tab album glow. The host's mask rounds it.
+        // Clean black island + the media-tab album glow behind content. (The weather
+        // sky-colour background washed out the content, so it's reverted.)
         .background {
-            ZStack {
-                ExpandedWeatherSky(weather: state.weather, settings: state.settings)
-                // Album-art glow still rides the LEFT on the media tab (it's left-origin
-                // and fades out to the right), layering its music warmth over the sky.
-                if state.tab == .media { AmbientArt(media: state.media) }
-            }
+            if state.tab == .media { AmbientArt(media: state.media) }
         }
-        // OVER content: precipitation particles, edge-masked so they're dense at the
-        // sides and thin where the content sits. Non-interactive.
+        // OVER content: precipitation particles only (rain/snow/thunder), edge-masked so
+        // they're dense at the sides and thin where content sits. Clear/cloudy/fog show
+        // nothing here — the weather tile carries those. Non-interactive.
         .overlay {
             ExpandedWeatherBackdrop(weather: state.weather, settings: state.settings)
                 .mask(WeatherEdgeMask())
@@ -69,31 +65,6 @@ struct ExpandedIsland: View {
         case .cam: CamView()
         case .bar: BarView(model: state.menuBar, geometry: geometry)
         }
-    }
-}
-
-/// The weather SKY behind the island — gradient + sun/moon + sky clouds, coloured by
-/// the live (or previewed) condition and the time of day. Nothing unless weather is on
-/// and a condition is known.
-private struct ExpandedWeatherSky: View {
-    @ObservedObject var weather: WeatherModel
-    @ObservedObject var settings: AppSettings
-
-    var body: some View {
-        if settings.weatherEnabled, let r = resolved {
-            WeatherSky(condition: r.0, time: r.1)
-        }
-    }
-
-    private var resolved: (WeatherCondition, TimeOfDay)? {
-        let hour = Calendar.current.component(.hour, from: Date())
-        if let forced = settings.weatherPreviewCondition.condition {
-            return (forced, TimeOfDay.resolve(isDay: true, hour: hour))
-        }
-        if let now = weather.current {
-            return (now.condition, TimeOfDay.resolve(isDay: now.isDay, hour: hour))
-        }
-        return nil
     }
 }
 
