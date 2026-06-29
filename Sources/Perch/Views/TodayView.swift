@@ -21,7 +21,7 @@ struct TodayView: View {
     var body: some View {
         HStack(spacing: 16) {
             MonthCalendarView(model: model)
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: 360)
             Divider().overlay(Island.hairline)
             agenda
                 .frame(maxWidth: .infinity)
@@ -124,18 +124,26 @@ struct TodayView: View {
 struct MonthCalendarView: View {
     @ObservedObject var model: TodayModel
     private let cal = Calendar.current
-    private let cols = Array(repeating: GridItem(.flexible(), spacing: 2), count: 7)
 
     var body: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 5) {
             header
             weekdayHeader
-            LazyVGrid(columns: cols, spacing: 4) {
-                ForEach(Array(gridDays.enumerated()), id: \.offset) { _, date in
-                    if let date { dayCell(date) } else { Color.clear.frame(height: 28) }
+            // Size the week rows to fill exactly the remaining height so all 5–6 weeks
+            // fit (never clipped) and the grid hugs the body, however tall it is.
+            GeometryReader { geo in
+                let rows = weeks.count
+                let rowH = max(16, (geo.size.height - CGFloat(max(0, rows - 1)) * 3) / CGFloat(max(1, rows)))
+                VStack(spacing: 3) {
+                    ForEach(Array(weeks.enumerated()), id: \.offset) { _, week in
+                        HStack(spacing: 2) {
+                            ForEach(Array(week.enumerated()), id: \.offset) { _, date in
+                                cell(date, height: rowH)
+                            }
+                        }
+                    }
                 }
             }
-            Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, alignment: .top)
     }
@@ -177,31 +185,42 @@ struct MonthCalendarView: View {
         }
     }
 
-    private func dayCell(_ date: Date) -> some View {
-        let isToday = cal.isDateInToday(date)
-        let isSelected = cal.isDate(date, inSameDayAs: model.selectedDate)
-        let has = model.hasItems(on: date)
-        return Button { model.select(date) } label: {
-            VStack(spacing: 2) {
-                Text("\(cal.component(.day, from: date))")
-                    .font(.system(size: 12, weight: isSelected || isToday ? .bold : .regular, design: .rounded))
-                    .foregroundStyle(isSelected ? .white : Island.primary)
-                Circle()
-                    .fill(has ? (isSelected ? Color.white : Island.accent) : .clear)
-                    .frame(width: 4, height: 4)
-            }
-            .frame(maxWidth: .infinity)
-            .frame(height: 28)
-            .background {
-                if isSelected {
-                    Circle().fill(Island.accent).frame(width: 30, height: 30)
-                } else if isToday {
-                    Circle().strokeBorder(Island.accent.opacity(0.6), lineWidth: 1).frame(width: 30, height: 30)
+    @ViewBuilder private func cell(_ date: Date?, height: CGFloat) -> some View {
+        if let date {
+            let isToday = cal.isDateInToday(date)
+            let isSelected = cal.isDate(date, inSameDayAs: model.selectedDate)
+            let has = model.hasItems(on: date)
+            let disc = min(height - 2, 30)
+            Button { model.select(date) } label: {
+                VStack(spacing: 1) {
+                    Text("\(cal.component(.day, from: date))")
+                        .font(.system(size: 11.5, weight: isSelected || isToday ? .bold : .regular, design: .rounded))
+                        .foregroundStyle(isSelected ? .white : Island.primary)
+                    Circle()
+                        .fill(has ? (isSelected ? Color.white : Island.accent) : .clear)
+                        .frame(width: 3.5, height: 3.5)
                 }
+                .frame(maxWidth: .infinity, minHeight: height, maxHeight: height)
+                .background {
+                    if isSelected {
+                        Circle().fill(Island.accent).frame(width: disc, height: disc)
+                    } else if isToday {
+                        Circle().strokeBorder(Island.accent.opacity(0.6), lineWidth: 1).frame(width: disc, height: disc)
+                    }
+                }
+                .contentShape(Rectangle())
             }
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+        } else {
+            Color.clear.frame(maxWidth: .infinity, minHeight: height, maxHeight: height)
         }
-        .buttonStyle(.plain)
+    }
+
+    /// gridDays chunked into weeks of 7.
+    private var weeks: [[Date?]] {
+        stride(from: 0, to: gridDays.count, by: 7).map {
+            Array(gridDays[$0..<min($0 + 7, gridDays.count)])
+        }
     }
 
     /// veryShort weekday symbols rotated to the locale's first weekday.
