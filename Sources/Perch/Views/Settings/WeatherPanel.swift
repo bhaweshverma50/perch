@@ -24,8 +24,9 @@ struct WeatherPanel: View {
         VStack(alignment: .leading, spacing: 8) {
             SettingsGroup("Animations") {
                 PickerRow("Weather animation", selection: $settings.weatherAnimation)
+                PickerRow("Preview condition", selection: $settings.weatherPreviewCondition)
             }
-            NoteText("Off hides the animated backdrop. Calm is a subtle wash; Lively is fuller (rain that bounces, drifting clouds, sun rays).")
+            NoteText("Off hides the animated backdrop. Calm is a subtle wash; Lively is fuller (rain that bounces off the bottom edge, wind-driven clouds, sun rays). Preview forces a condition so you can test the look — set it back to Auto to follow live weather.")
         }
     }
 }

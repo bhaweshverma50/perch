@@ -1,18 +1,16 @@
 import SwiftUI
 
-// MARK: - Today tab — a colourful calendar with a merged Focus row
+// MARK: - Today tab — a full month calendar + the selected day's agenda
 //
-// The Today tab is the full calendar view: a slim Focus (pomodoro) row, then a
-// month label + a tappable 7-day strip, then the selected day's agenda rendered with
-// per-calendar colour bars. Tapping a day drills into its events. The compact home
-// dashboard reuses the same strip/row, just narrower and fewer days.
+// The Today tab fills its width: a navigable MONTH grid (today + selected highlighted,
+// event dots) on the left half, the selected day's agenda (Focus row + colour-bar
+// events) on the right. Tapping a grid day drills into it. The compact home dashboard
+// keeps the narrow week strip (CompactCalendarColumn).
 
 struct TodayView: View {
     @ObservedObject var model: TodayModel
     @ObservedObject var pomodoro: PomodoroModel
 
-    /// `now` is captured once per render so the strip, rows, and countdowns agree on
-    /// one instant (avoids a row vanishing between two `Date()` reads).
     private let now = Date()
 
     init(model: TodayModel, pomodoro: PomodoroModel) {
@@ -21,12 +19,12 @@ struct TodayView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            focusRow
+        HStack(spacing: 16) {
+            MonthCalendarView(model: model)
+                .frame(maxWidth: .infinity)
             Divider().overlay(Island.hairline)
-            calendarHeader
-            eventList
-            Spacer(minLength: 0)
+            agenda
+                .frame(maxWidth: .infinity)
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 4)
@@ -34,7 +32,20 @@ struct TodayView: View {
         .task { await model.refresh() }
     }
 
-    // MARK: Focus session (merged pomodoro)
+    // MARK: Right half — Focus + selected day's agenda
+
+    private var agenda: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            focusRow
+            Divider().overlay(Island.hairline)
+            Text(model.selectedDate.formatted(.dateTime.weekday(.wide).month().day()))
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Island.secondary)
+            eventList
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
 
     private var focusRow: some View {
         HStack(spacing: 10) {
@@ -59,23 +70,6 @@ struct TodayView: View {
             }
             FocusChip(title: "Reset", accent: false) { pomodoro.reset() }
         }
-    }
-
-    // MARK: Calendar header + agenda
-
-    private var calendarHeader: some View {
-        HStack(alignment: .center, spacing: 12) {
-            CalendarMonthLabel(date: model.selectedDate)
-            CalendarWeekStrip(model: model, days: weekDays, cellWidth: 34)
-            Spacer(minLength: 0)
-        }
-    }
-
-    /// The full week ahead — today … +6 — all inside the fetch window.
-    private var weekDays: [Date] {
-        let cal = Calendar.current
-        let start = cal.startOfDay(for: now)
-        return (0..<7).compactMap { cal.date(byAdding: .day, value: $0, to: start) }
     }
 
     @ViewBuilder private var eventList: some View {
@@ -119,6 +113,115 @@ struct TodayView: View {
             Spacer()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+// MARK: - Month calendar grid (Today tab, left half)
+
+/// A navigable month grid: weekday header + 6 weeks of day cells. Today is ringed,
+/// the selected day is filled, days with events carry a dot. Tapping selects a day;
+/// the chevrons page months (the displayed month follows `selectedDate`).
+struct MonthCalendarView: View {
+    @ObservedObject var model: TodayModel
+    private let cal = Calendar.current
+    private let cols = Array(repeating: GridItem(.flexible(), spacing: 2), count: 7)
+
+    var body: some View {
+        VStack(spacing: 6) {
+            header
+            weekdayHeader
+            LazyVGrid(columns: cols, spacing: 4) {
+                ForEach(Array(gridDays.enumerated()), id: \.offset) { _, date in
+                    if let date { dayCell(date) } else { Color.clear.frame(height: 28) }
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, alignment: .top)
+    }
+
+    private var header: some View {
+        HStack {
+            navButton("chevron.left", months: -1)
+            Spacer()
+            Text(model.selectedDate.formatted(.dateTime.month(.wide).year()))
+                .font(.system(size: 14, weight: .bold))
+            Spacer()
+            navButton("chevron.right", months: 1)
+        }
+    }
+
+    private func navButton(_ symbol: String, months: Int) -> some View {
+        Button {
+            if let d = cal.date(byAdding: .month, value: months, to: model.selectedDate) {
+                model.select(d)
+            }
+        } label: {
+            Image(systemName: symbol)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Island.secondary)
+                .frame(width: 24, height: 24)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var weekdayHeader: some View {
+        HStack(spacing: 2) {
+            ForEach(Array(weekdaySymbols.enumerated()), id: \.offset) { _, s in
+                Text(s)
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(Island.tertiary)
+                    .frame(maxWidth: .infinity)
+            }
+        }
+    }
+
+    private func dayCell(_ date: Date) -> some View {
+        let isToday = cal.isDateInToday(date)
+        let isSelected = cal.isDate(date, inSameDayAs: model.selectedDate)
+        let has = model.hasItems(on: date)
+        return Button { model.select(date) } label: {
+            VStack(spacing: 2) {
+                Text("\(cal.component(.day, from: date))")
+                    .font(.system(size: 12, weight: isSelected || isToday ? .bold : .regular, design: .rounded))
+                    .foregroundStyle(isSelected ? .white : Island.primary)
+                Circle()
+                    .fill(has ? (isSelected ? Color.white : Island.accent) : .clear)
+                    .frame(width: 4, height: 4)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 28)
+            .background {
+                if isSelected {
+                    Circle().fill(Island.accent).frame(width: 30, height: 30)
+                } else if isToday {
+                    Circle().strokeBorder(Island.accent.opacity(0.6), lineWidth: 1).frame(width: 30, height: 30)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// veryShort weekday symbols rotated to the locale's first weekday.
+    private var weekdaySymbols: [String] {
+        let s = cal.veryShortWeekdaySymbols
+        let start = cal.firstWeekday - 1
+        return Array(s[start...] + s[..<start])
+    }
+
+    /// Leading-padded cells for the selected month: nils before the 1st, then each day,
+    /// padded out to whole weeks.
+    private var gridDays: [Date?] {
+        let comps = cal.dateComponents([.year, .month], from: model.selectedDate)
+        guard let first = cal.date(from: comps),
+              let range = cal.range(of: .day, in: .month, for: first) else { return [] }
+        let leading = (cal.component(.weekday, from: first) - cal.firstWeekday + 7) % 7
+        var cells: [Date?] = Array(repeating: nil, count: leading)
+        for d in range { cells.append(cal.date(byAdding: .day, value: d - 1, to: first)) }
+        while cells.count % 7 != 0 { cells.append(nil) }
+        return cells
     }
 }
 

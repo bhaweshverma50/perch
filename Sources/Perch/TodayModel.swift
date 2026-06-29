@@ -104,6 +104,19 @@ final class TodayModel: ObservableObject {
         selectedDate = Calendar.current.startOfDay(for: date)
     }
 
+    /// Does `day` have any (calendar-filtered) event or reminder? Drives the month
+    /// grid's event dots. Cheap scan over the already-fetched window.
+    func hasItems(on day: Date) -> Bool {
+        let cal = Calendar.current
+        let f = currentFilters
+        func ok(_ e: TodayEvent) -> Bool {
+            (f.enabledCalendars.isEmpty || f.enabledCalendars.contains(e.calendarID))
+                && cal.isDate(e.start, inSameDayAs: day)
+        }
+        if allEvents.contains(where: ok) { return true }
+        return f.remindersEnabled && allReminders.contains { ok($0) && (!f.hideCompletedReminders || !$0.completed) }
+    }
+
     func refresh() async {
         let calOK = await requestCalendarAccess()
         guard calOK else { accessDenied = true; allEvents = []; allReminders = []; calendars = []; return }
@@ -111,10 +124,10 @@ final class TodayModel: ObservableObject {
 
         let cal = Calendar.current
         let today = cal.startOfDay(for: Date())
-        let windowStart = cal.date(byAdding: .day, value: -1, to: today) ?? today
-        // A week+ ahead so both the home strip (yesterday…+2) and the tab strip
-        // (today…+6) have data, with buffer for drill-down.
-        let windowEnd = cal.date(byAdding: .day, value: 9, to: today) ?? today
+        // ±40 days so the Today tab's MONTH grid (this month ± a month of navigation)
+        // has data for its event dots, plus the home strip + drill-down.
+        let windowStart = cal.date(byAdding: .day, value: -40, to: today) ?? today
+        let windowEnd = cal.date(byAdding: .day, value: 40, to: today) ?? today
 
         // Events across the visible strip (yesterday … +2 days); per-day filtering and
         // the "ended" rule are applied in `dayPlan` for `selectedDate`.

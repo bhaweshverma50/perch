@@ -26,6 +26,7 @@ extension FullScreenBehavior: SettingsOption {}
 extension WeatherUnit: SettingsOption {}
 extension WeatherLocationMode: SettingsOption {}
 extension WeatherAnimationLevel: SettingsOption {}
+extension WeatherPreviewCondition: SettingsOption {}
 extension IdleFaceColor: SettingsOption {}
 
 // MARK: - Group container

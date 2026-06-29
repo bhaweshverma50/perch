@@ -73,9 +73,16 @@ private struct ExpandedWeatherBackdrop: View {
     @ObservedObject var settings: AppSettings
 
     var body: some View {
-        if settings.weatherEnabled, settings.weatherAnimation != .off, let now = weather.current {
-            WeatherBackdrop(effect: now.condition.effect(isDay: now.isDay),
-                            intensity: settings.weatherAnimation.intensity, isDay: now.isDay)
+        if settings.weatherEnabled, settings.weatherAnimation != .off {
+            if let forced = settings.weatherPreviewCondition.effect {
+                // Testing override: play a chosen effect even without live data.
+                WeatherBackdrop(effect: forced, intensity: settings.weatherAnimation.intensity,
+                                isDay: true, windKph: 24)
+            } else if let now = weather.current {
+                WeatherBackdrop(effect: now.condition.effect(isDay: now.isDay),
+                                intensity: settings.weatherAnimation.intensity,
+                                isDay: now.isDay, windKph: now.windKph)
+            }
         }
     }
 }

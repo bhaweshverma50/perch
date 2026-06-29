@@ -27,6 +27,36 @@ enum WeatherUnit: String, CaseIterable, Identifiable {
     var symbol: String { self == .celsius ? "°C" : "°F" }
 }
 
+/// A forced weather effect for TESTING the backdrop (so you can preview rain/snow/etc.
+/// without waiting for that real weather). `.auto` = use the live condition.
+enum WeatherPreviewCondition: String, CaseIterable, Identifiable {
+    case auto, clear, clouds, rain, snow, thunder, fog
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .auto:    return "Auto (live)"
+        case .clear:   return "Clear / Sun"
+        case .clouds:  return "Cloudy"
+        case .rain:    return "Rain"
+        case .snow:    return "Snow"
+        case .thunder: return "Thunder"
+        case .fog:     return "Fog"
+        }
+    }
+    /// The forced effect, or nil to use the live weather.
+    var effect: WeatherEffect? {
+        switch self {
+        case .auto:    return nil
+        case .clear:   return .sun
+        case .clouds:  return .clouds
+        case .rain:    return .rain
+        case .snow:    return .snow
+        case .thunder: return .thunder
+        case .fog:     return .fog
+        }
+    }
+}
+
 /// Weather animation richness — also the master on/off (`.off`).
 enum WeatherAnimationLevel: String, CaseIterable, Identifiable {
     case off, calm, lively

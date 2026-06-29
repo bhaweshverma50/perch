@@ -88,6 +88,8 @@ final class AppSettings: ObservableObject {
     @Published var weatherLocationMode: WeatherLocationMode { didSet { save(weatherLocationMode.rawValue, "weatherLocationMode") } }
     @Published var weatherManualCity: String { didSet { save(weatherManualCity, "weatherManualCity") } }
     @Published var weatherAnimation: WeatherAnimationLevel { didSet { save(weatherAnimation.rawValue, "weatherAnimation") } }
+    /// Testing override: force a weather effect for the backdrop (.auto = live).
+    @Published var weatherPreviewCondition: WeatherPreviewCondition { didSet { save(weatherPreviewCondition.rawValue, "weatherPreviewCondition") } }
 
     // MARK: - Calendar
     @Published var showCalendar: Bool { didSet { save(showCalendar, "showCalendar") } }
@@ -204,6 +206,7 @@ final class AppSettings: ObservableObject {
         weatherLocationMode = Self.readEnum(defaults, "weatherLocationMode", .auto)
         weatherManualCity = defaults.string(forKey: "weatherManualCity") ?? ""
         weatherAnimation = Self.readEnum(defaults, "weatherAnimation", .calm)
+        weatherPreviewCondition = Self.readEnum(defaults, "weatherPreviewCondition", .auto)
 
         // Calendar
         showCalendar = defaults.object(forKey: "showCalendar") as? Bool ?? true
