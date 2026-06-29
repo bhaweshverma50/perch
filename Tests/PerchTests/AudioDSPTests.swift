@@ -12,4 +12,18 @@ final class AudioDSPTests: XCTestCase {
         XCTAssertEqual(AudioDSP.rms(s), 0.707, accuracy: 0.02)   // RMS of unit sine ≈ 0.707
     }
     func testRMSEmptyIsZero() { XCTAssertEqual(AudioDSP.rms([]), 0) }
+
+    func testSineEnergyLandsInExpectedBand() {
+        let sr: Float = 44100; let n = 1024; let freq: Float = 2000
+        let s = (0..<n).map { Float(sin(2 * .pi * Double(freq) * Double($0) / Double(sr))) }
+        let bands = AudioDSP.bands(from: s, count: 8, sampleRate: sr)
+        XCTAssertEqual(bands.count, 8)
+        let loudest = bands.firstIndex(of: bands.max()!)!
+        XCTAssertEqual(loudest, AudioDSP.bandIndex(forHz: freq, count: 8, sampleRate: sr), "2 kHz sine peaks in its own band")
+        XCTAssertTrue(bands.allSatisfy { $0 >= 0 && $0 <= 1 })
+    }
+    func testBandsOfSilenceAreZero() {
+        let bands = AudioDSP.bands(from: [Float](repeating: 0, count: 1024), count: 8, sampleRate: 44100)
+        XCTAssertTrue(bands.allSatisfy { $0 == 0 })
+    }
 }

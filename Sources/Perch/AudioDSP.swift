@@ -10,4 +10,54 @@ enum AudioDSP {
         vDSP_rmsqv(samples, 1, &result, vDSP_Length(samples.count))
         return result
     }
+
+    /// Which of `count` log-spaced bands (≈20 Hz…Nyquist) a frequency falls in.
+    static func bandIndex(forHz hz: Float, count: Int, sampleRate: Float) -> Int {
+        let lo: Float = 20, hi = sampleRate / 2
+        let clamped = min(max(hz, lo), hi)
+        let frac = log(clamped / lo) / log(hi / lo)
+        return min(count - 1, max(0, Int(frac * Float(count))))
+    }
+
+    /// Magnitude spectrum of `samples` grouped into `count` log-spaced bands, each
+    /// normalized 0…1 against the loudest band this frame. Uses the largest
+    /// power-of-two prefix of `samples`.
+    static func bands(from samples: [Float], count: Int, sampleRate: Float) -> [Float] {
+        let n = 1 << Int(log2(Double(max(2, samples.count))))
+        guard n >= 2 else { return [Float](repeating: 0, count: count) }
+        var window = [Float](repeating: 0, count: n)
+        vDSP_hann_window(&window, vDSP_Length(n), Int32(vDSP_HANN_NORM))
+        var windowed = [Float](repeating: 0, count: n)
+        vDSP_vmul(samples, 1, window, 1, &windowed, 1, vDSP_Length(n))
+        let half = n / 2
+        var real = [Float](repeating: 0, count: half)
+        var imag = [Float](repeating: 0, count: half)
+        var mags = [Float](repeating: 0, count: half)
+        let log2n = vDSP_Length(log2(Float(n)))
+        guard let setup = vDSP_create_fftsetup(log2n, FFTRadix(kFFTRadix2)) else {
+            return [Float](repeating: 0, count: count)
+        }
+        defer { vDSP_destroy_fftsetup(setup) }
+        real.withUnsafeMutableBufferPointer { rp in
+            imag.withUnsafeMutableBufferPointer { ip in
+                var split = DSPSplitComplex(realp: rp.baseAddress!, imagp: ip.baseAddress!)
+                windowed.withUnsafeBytes {
+                    vDSP_ctoz($0.bindMemory(to: DSPComplex.self).baseAddress!, 2, &split, 1, vDSP_Length(half))
+                }
+                vDSP_fft_zrip(setup, &split, 1, log2n, FFTDirection(FFT_FORWARD))
+                vDSP_zvmags(&split, 1, &mags, 1, vDSP_Length(half))
+            }
+        }
+        var bands = [Float](repeating: 0, count: count)
+        var counts = [Int](repeating: 0, count: count)
+        for bin in 1..<half {
+            let hz = Float(bin) * sampleRate / Float(n)
+            let b = bandIndex(forHz: hz, count: count, sampleRate: sampleRate)
+            bands[b] += sqrt(mags[bin]); counts[b] += 1
+        }
+        for i in 0..<count where counts[i] > 0 { bands[i] /= Float(counts[i]) }
+        let peak = bands.max() ?? 0
+        guard peak > 1e-6 else { return [Float](repeating: 0, count: count) }
+        return bands.map { min(1, $0 / peak) }
+    }
 }
