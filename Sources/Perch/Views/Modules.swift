@@ -427,8 +427,9 @@ struct ScrubBar: View {
     @State private var dragFraction: CGFloat?
 
     var body: some View {
+        let hasDuration = media.durationSeconds > 0
         let duration = max(1, media.durationSeconds)
-        let fraction = dragFraction ?? CGFloat(media.positionSeconds / duration)
+        let fraction = dragFraction ?? (hasDuration ? CGFloat(media.positionSeconds / duration) : 0)
         let shownSeconds = dragFraction.map { Double($0) * duration } ?? media.positionSeconds
         // Played-portion tint: .white keeps the classic look; .accent (and .albumArt,
         // since no art-derived colour is readily available here) follow the live accent.
@@ -464,7 +465,7 @@ struct ScrubBar: View {
                 .animation(.easeOut(duration: 0.12), value: dragFraction != nil)
             }
             .frame(height: 12)
-            Text(MediaBridge.timeString(duration))
+            Text(hasDuration ? MediaBridge.timeString(duration) : "--:--")
                 .font(.system(size: 9, weight: .medium).monospacedDigit())
                 .foregroundStyle(Island.accent)
                 .lineLimit(1)
@@ -494,6 +495,11 @@ struct TransportButton: View {
 
 // MARK: - Bar — every menu-bar status item, including the ones the notch hides
 
+/// The menu-bar mirror. Its reason for existing is the row of icons the notch
+/// physically covers — so those are the hero: a labelled, accent-framed tray up top.
+/// Everything still visible in the real menu bar is the quiet supporting cast: a
+/// wrapping grid of icon chips that fills the rest of the panel. Footer hint pins to
+/// the bottom so the tab never reads as half-empty.
 struct BarView: View {
     @ObservedObject var model: MenuBarItemsModel
     let geometry: NotchGeometry
@@ -501,45 +507,108 @@ struct BarView: View {
     var body: some View {
         Group {
             if model.needsScreenRecording {
-                VStack(spacing: 8) {
-                    EmptyState(symbol: "rectangle.dashed.badge.record",
-                               title: "Perch needs Screen Recording access to mirror the menu bar")
-                    Button("Allow in System Settings") { model.requestScreenRecording() }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
-                        .padding(.bottom, 4)
-                }
+                permissionPrompt
             } else {
-                VStack(alignment: .leading, spacing: 7) {
-                    if !model.hidden.isEmpty {
-                        BarRow(label: "Hidden by the notch", items: model.hidden, model: model, accent: true)
-                    }
-                    BarRow(label: "In the menu bar", items: model.visible, model: model, accent: false)
-                    HStack {
-                        // One footer message at a time — three competing strings
-                        // of fine print read as noise.
-                        Text(footer.text)
-                            .font(Island.micro)
-                            .fontWeight(.regular)
-                            .foregroundStyle(footer.warning ? AnyShapeStyle(Island.focus)
-                                                            : AnyShapeStyle(Island.tertiary))
-                        Spacer()
-                        Button {
-                            Task { await model.refresh(geometry: geometry) }
-                        } label: {
-                            Image(systemName: "arrow.clockwise")
-                                .font(.system(size: 10, weight: .semibold))
-                                .frame(width: 18, height: 18)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(IslandIconStyle())
-                        .foregroundStyle(Island.secondary)
-                        .accessibilityLabel(Text("Refresh menu-bar items"))
-                    }
-                }
+                content
             }
         }
         .task { await model.refresh(geometry: geometry) }
+    }
+
+    private var permissionPrompt: some View {
+        VStack(spacing: 8) {
+            EmptyState(symbol: "rectangle.dashed.badge.record",
+                       title: "Perch needs Screen Recording access to mirror the menu bar")
+            Button("Allow in System Settings") { model.requestScreenRecording() }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .padding(.bottom, 4)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if !model.hidden.isEmpty { hiddenSection }
+            visibleSection
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            footerRow
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    // The hero: items the notch is hiding, rescued into an accent-tinted tray with
+    // names so each is recognisable even when its glyph is unfamiliar.
+    private var hiddenSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            sectionHeader("Hidden by the notch", count: model.hidden.count, accent: true)
+            FlowLayout(spacing: 8, lineSpacing: 8) {
+                ForEach(model.hidden) { item in
+                    BarTile(item: item, labelled: true) { Task { await model.activate(item) } }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(10)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Island.focus.opacity(0.08))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(Island.focus.opacity(0.22), lineWidth: 1))
+        )
+    }
+
+    private var visibleSection: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            sectionHeader("In the menu bar", count: model.visible.count, accent: false)
+            // ponytail: scrolls only if the grid ever overflows; on a notch Mac the
+            // handful of menu-bar items wraps to a couple of rows and fits flat.
+            ScrollView(.vertical, showsIndicators: false) {
+                FlowLayout(spacing: 6, lineSpacing: 6) {
+                    ForEach(model.visible) { item in
+                        BarTile(item: item, labelled: false) { Task { await model.activate(item) } }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    private func sectionHeader(_ title: String, count: Int, accent: Bool) -> some View {
+        HStack(spacing: 6) {
+            Text(title.uppercased())
+                .font(.system(size: 9, weight: .bold))
+                .foregroundStyle(accent ? AnyShapeStyle(Island.focus) : AnyShapeStyle(Island.tertiary))
+            Text("\(count)")
+                .font(.system(size: 9, weight: .bold))
+                .foregroundStyle(accent ? AnyShapeStyle(Island.focus.opacity(0.8))
+                                        : AnyShapeStyle(Island.tertiary.opacity(0.9)))
+                .padding(.horizontal, 5)
+                .padding(.vertical, 1)
+                .background(Capsule().fill((accent ? Island.focus : Color.white).opacity(0.13)))
+        }
+    }
+
+    private var footerRow: some View {
+        HStack {
+            Text(footer.text)
+                .font(Island.micro)
+                .fontWeight(.regular)
+                .foregroundStyle(footer.warning ? AnyShapeStyle(Island.focus)
+                                                : AnyShapeStyle(Island.tertiary))
+            Spacer()
+            Button {
+                Task { await model.refresh(geometry: geometry) }
+            } label: {
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 10, weight: .semibold))
+                    .frame(width: 18, height: 18)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(IslandIconStyle())
+            .foregroundStyle(Island.secondary)
+            .accessibilityLabel(Text("Refresh menu-bar items"))
+        }
     }
 
     private var footer: (text: String, warning: Bool) {
@@ -549,56 +618,79 @@ struct BarView: View {
     }
 }
 
-private struct BarRow: View {
-    let label: String
-    let items: [BarItem]
-    let model: MenuBarItemsModel
-    let accent: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(label.uppercased())
-                .font(.system(size: 8, weight: .bold))
-                .foregroundStyle(accent ? AnyShapeStyle(Island.focus.opacity(0.85))
-                                        : AnyShapeStyle(Island.tertiary))
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 4) {
-                    ForEach(items) { item in
-                        BarChip(item: item) {
-                            Task { await model.activate(item) }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-private struct BarChip: View {
+/// One menu-bar item as a tappable chip — the live glyph, optionally with the owning
+/// app's name beneath (used for the hidden hero, where recognisability matters most).
+private struct BarTile: View {
     let item: BarItem
+    var labelled: Bool
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Group {
-                if let cg = item.image {
-                    Image(decorative: cg, scale: 2)
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
-                } else {
-                    Image(systemName: "questionmark.app.dashed")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Island.tertiary)
+            VStack(spacing: 4) {
+                glyph
+                if labelled {
+                    Text(item.name ?? item.ownerName)
+                        .font(.system(size: 9, weight: .medium))
+                        .foregroundStyle(Island.secondary)
+                        .lineLimit(1)
+                        .frame(maxWidth: 92)
                 }
             }
-            .frame(height: 21)
-            .frame(minWidth: 24)
-            .padding(.horizontal, 3)
-            .padding(.vertical, 3)
+            .padding(.horizontal, labelled ? 9 : 6)
+            .padding(.vertical, labelled ? 7 : 5)
         }
-        .buttonStyle(IslandChipStyle(shape: AnyShape(RoundedRectangle(cornerRadius: 6, style: .continuous))))
+        .buttonStyle(IslandChipStyle(shape: AnyShape(RoundedRectangle(cornerRadius: 8, style: .continuous))))
         .help(item.name ?? item.ownerName)
         .accessibilityLabel(Text(item.name ?? item.ownerName))
+    }
+
+    private var glyph: some View {
+        Group {
+            if let cg = item.image {
+                Image(decorative: cg, scale: 2)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+            } else {
+                Image(systemName: "questionmark.app.dashed")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Island.tertiary)
+            }
+        }
+        .frame(height: labelled ? 24 : 22)
+        .frame(minWidth: labelled ? 30 : 26)
+    }
+}
+
+/// Minimal wrapping flow: lays children left→right, wrapping to a new line when the
+/// proposed width runs out. Native `Layout` (macOS 13+) — no dependency, no fixed
+/// columns, so variable-width menu-bar glyphs (a square battery, a wide clock) each
+/// take exactly the room they need.
+struct FlowLayout: Layout {
+    var spacing: CGFloat = 6
+    var lineSpacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) -> CGSize {
+        let maxWidth = proposal.width ?? .infinity
+        var x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0
+        for v in subviews {
+            let s = v.sizeThatFits(.unspecified)
+            if x > 0, x + s.width > maxWidth { x = 0; y += rowHeight + lineSpacing; rowHeight = 0 }
+            x += s.width + spacing
+            rowHeight = max(rowHeight, s.height)
+        }
+        return CGSize(width: maxWidth.isFinite ? maxWidth : x, height: y + rowHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) {
+        var x = bounds.minX, y = bounds.minY, rowHeight: CGFloat = 0
+        for v in subviews {
+            let s = v.sizeThatFits(.unspecified)
+            if x > bounds.minX, x + s.width > bounds.maxX { x = bounds.minX; y += rowHeight + lineSpacing; rowHeight = 0 }
+            v.place(at: CGPoint(x: x, y: y), anchor: .topLeading, proposal: ProposedViewSize(s))
+            x += s.width + spacing
+            rowHeight = max(rowHeight, s.height)
+        }
     }
 }
 

@@ -23,6 +23,14 @@ enum Motion {
     static let tabIn = Animation.easeOut(duration: 0.14).delay(0.08)
     static let tabOut = Animation.easeOut(duration: 0.12)
 
+    /// Expanded layer: hold until the `open` spring has covered most of its distance,
+    /// then fade as it settles (in); fade across the collapse so the shell never shrinks
+    /// empty (out). This stays clean ONLY because phase changes are debounced to the
+    /// settle window (`IslandState`) — a transition is never interrupted mid-fade, so
+    /// this timed fade can't drift out of sync with the hull. `reduceMotion` strips it.
+    static var expandIn: Animation { reduceMotion ? reduced : .easeOut(duration: 0.20).delay(0.22) }
+    static var expandOut: Animation { reduceMotion ? reduced : .easeOut(duration: 0.26) }
+
     /// The close spring's settling time — the panel may only shrink after this.
     static let closeSettle: TimeInterval = 0.60
 
@@ -113,6 +121,22 @@ extension Island {
         case .perch:  return focus
         case .custom: return Color.hexOrNil(AppSettings.shared.accentCustomHex) ?? focus
         }
+    }
+
+    /// Text/glyph colour that READS on top of `accent`. The brand orange is bright —
+    /// white on it is weak — so a light accent gets near-black; a dark one keeps white.
+    /// Picked by perceived luminance so it's correct for any custom/system accent too.
+    @MainActor static var onAccent: Color {
+        let c: (r: Double, g: Double, b: Double)
+        switch AppSettings.shared.accentChoice {
+        case .perch:  c = (1.0, 0.54, 0.12)
+        case .custom: c = Color.rgbComponents(hex: AppSettings.shared.accentCustomHex) ?? (1.0, 0.54, 0.12)
+        case .system:
+            let ns = NSColor.controlAccentColor.usingColorSpace(.sRGB)
+            c = (Double(ns?.redComponent ?? 0.4), Double(ns?.greenComponent ?? 0.5), Double(ns?.blueComponent ?? 1.0))
+        }
+        let luminance = 0.299 * c.r + 0.587 * c.g + 0.114 * c.b
+        return luminance > 0.6 ? Color.black.opacity(0.85) : .white
     }
 }
 

@@ -75,9 +75,13 @@ struct TodayView: View {
     @ViewBuilder private var eventList: some View {
         let isToday = Calendar.current.isDateInToday(model.selectedDate)
         if model.accessDenied {
-            deniedState
+            EmptyState(symbol: "calendar.badge.exclamationmark",
+                       title: "Calendar access is off",
+                       hint: "Enable it in System Settings to see your day")
         } else if model.events.isEmpty {
-            emptyState(isToday ? "Nothing left today" : "Nothing scheduled")
+            EmptyState(symbol: isToday ? "checkmark.circle" : "calendar",
+                       title: isToday ? "Nothing left today" : "Nothing scheduled",
+                       hint: isToday ? "You're all caught up" : "This day is clear")
         } else {
             VStack(spacing: 6) {
                 ForEach(model.events.prefix(5)) { event in
@@ -85,60 +89,46 @@ struct TodayView: View {
                                      color: calendarColor(for: event, in: model), showCountdown: isToday)
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
-    }
-
-    private func emptyState(_ text: String) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: "calendar")
-                .font(.system(size: 13))
-                .foregroundStyle(Island.tertiary)
-            Text(text)
-                .font(Island.body)
-                .foregroundStyle(Island.secondary)
-            Spacer()
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var deniedState: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "calendar.badge.exclamationmark")
-                .font(.system(size: 13))
-                .foregroundStyle(Island.focus.opacity(0.85))
-            Text("Enable Calendar access in System Settings")
-                .font(Island.caption)
-                .foregroundStyle(Island.secondary)
-                .lineLimit(2)
-            Spacer()
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
 // MARK: - Month calendar grid (Today tab, left half)
 
-/// A navigable month grid: weekday header + 6 weeks of day cells. Today is ringed,
-/// the selected day is filled, days with events carry a dot. Tapping selects a day;
-/// the chevrons page months (the displayed month follows `selectedDate`).
+/// One grid cell: a date plus whether it belongs to the month on screen (adjacent-
+/// month days fill the leading/trailing gaps so the grid reads as a solid block, not a
+/// ragged edge).
+private struct GridDay: Hashable { let date: Date; let inMonth: Bool }
+
+/// A navigable month grid: weekday header + day cells. Today gets a soft accent fill,
+/// the selected day a solid disc, days with events a baseline dot. Adjacent-month days
+/// fill the corners, dimmed. Tapping selects (and pages months when you reach into a
+/// neighbour); the chevrons page directly.
 struct MonthCalendarView: View {
     @ObservedObject var model: TodayModel
     private let cal = Calendar.current
 
     var body: some View {
-        VStack(spacing: 5) {
+        VStack(spacing: 6) {
             header
             weekdayHeader
-            // Size the week rows to fill exactly the remaining height so all 5–6 weeks
-            // fit (never clipped) and the grid hugs the body, however tall it is.
+            // Size the week rows to fill exactly the remaining height so all weeks fit
+            // (never clipped) and the grid hugs the body, however tall it is.
             GeometryReader { geo in
                 let rows = weeks.count
                 let rowH = max(16, (geo.size.height - CGFloat(max(0, rows - 1)) * 3) / CGFloat(max(1, rows)))
                 VStack(spacing: 3) {
                     ForEach(Array(weeks.enumerated()), id: \.offset) { _, week in
                         HStack(spacing: 2) {
-                            ForEach(Array(week.enumerated()), id: \.offset) { _, date in
-                                cell(date, height: rowH)
+                            ForEach(week, id: \.date) { day in
+                                DayCellView(day: day, height: rowH,
+                                            isToday: cal.isDateInToday(day.date),
+                                            isSelected: cal.isDate(day.date, inSameDayAs: model.selectedDate),
+                                            hasEvents: day.inMonth && model.hasItems(on: day.date),
+                                            isWeekend: cal.isDateInWeekend(day.date)) {
+                                    model.select(day.date)
+                                }
                             }
                         }
                     }
@@ -153,7 +143,8 @@ struct MonthCalendarView: View {
             navButton("chevron.left", months: -1)
             Spacer()
             Text(model.selectedDate.formatted(.dateTime.month(.wide).year()))
-                .font(.system(size: 14, weight: .bold))
+                .font(.system(size: 15, weight: .bold))
+                .contentTransition(.numericText())
             Spacer()
             navButton("chevron.right", months: 1)
         }
@@ -162,62 +153,34 @@ struct MonthCalendarView: View {
     private func navButton(_ symbol: String, months: Int) -> some View {
         Button {
             if let d = cal.date(byAdding: .month, value: months, to: model.selectedDate) {
-                model.select(d)
+                withAnimation(.easeOut(duration: 0.18)) { model.select(d) }
             }
         } label: {
             Image(systemName: symbol)
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Island.secondary)
-                .frame(width: 24, height: 24)
-                .contentShape(Rectangle())
+                .frame(width: 26, height: 26)
+                .background(Circle().fill(Island.surface))
+                .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(IslandIconStyle())
     }
 
     private var weekdayHeader: some View {
         HStack(spacing: 2) {
-            ForEach(Array(weekdaySymbols.enumerated()), id: \.offset) { _, s in
+            ForEach(Array(weekdaySymbols.enumerated()), id: \.offset) { i, s in
+                let weekday = ((cal.firstWeekday - 1 + i) % 7) + 1
+                let weekend = weekday == 1 || weekday == 7
                 Text(s)
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(Island.tertiary)
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(weekend ? Island.tertiary.opacity(0.55) : Island.tertiary)
                     .frame(maxWidth: .infinity)
             }
         }
     }
 
-    @ViewBuilder private func cell(_ date: Date?, height: CGFloat) -> some View {
-        if let date {
-            let isToday = cal.isDateInToday(date)
-            let isSelected = cal.isDate(date, inSameDayAs: model.selectedDate)
-            let has = model.hasItems(on: date)
-            let disc = min(height - 2, 30)
-            Button { model.select(date) } label: {
-                VStack(spacing: 1) {
-                    Text("\(cal.component(.day, from: date))")
-                        .font(.system(size: 11.5, weight: isSelected || isToday ? .bold : .regular, design: .rounded))
-                        .foregroundStyle(isSelected ? .white : Island.primary)
-                    Circle()
-                        .fill(has ? (isSelected ? Color.white : Island.accent) : .clear)
-                        .frame(width: 3.5, height: 3.5)
-                }
-                .frame(maxWidth: .infinity, minHeight: height, maxHeight: height)
-                .background {
-                    if isSelected {
-                        Circle().fill(Island.accent).frame(width: disc, height: disc)
-                    } else if isToday {
-                        Circle().strokeBorder(Island.accent.opacity(0.6), lineWidth: 1).frame(width: disc, height: disc)
-                    }
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-        } else {
-            Color.clear.frame(maxWidth: .infinity, minHeight: height, maxHeight: height)
-        }
-    }
-
     /// gridDays chunked into weeks of 7.
-    private var weeks: [[Date?]] {
+    private var weeks: [[GridDay]] {
         stride(from: 0, to: gridDays.count, by: 7).map {
             Array(gridDays[$0..<min($0 + 7, gridDays.count)])
         }
@@ -230,17 +193,94 @@ struct MonthCalendarView: View {
         return Array(s[start...] + s[..<start])
     }
 
-    /// Leading-padded cells for the selected month: nils before the 1st, then each day,
-    /// padded out to whole weeks.
-    private var gridDays: [Date?] {
+    /// The month's days, with leading/trailing cells filled from the adjacent months so
+    /// every week is whole and the grid has no ragged corners.
+    private var gridDays: [GridDay] {
         let comps = cal.dateComponents([.year, .month], from: model.selectedDate)
         guard let first = cal.date(from: comps),
               let range = cal.range(of: .day, in: .month, for: first) else { return [] }
         let leading = (cal.component(.weekday, from: first) - cal.firstWeekday + 7) % 7
-        var cells: [Date?] = Array(repeating: nil, count: leading)
-        for d in range { cells.append(cal.date(byAdding: .day, value: d - 1, to: first)) }
-        while cells.count % 7 != 0 { cells.append(nil) }
+        var cells: [GridDay] = []
+        for i in stride(from: leading, to: 0, by: -1) {
+            if let d = cal.date(byAdding: .day, value: -i, to: first) { cells.append(GridDay(date: d, inMonth: false)) }
+        }
+        for d in range {
+            if let dd = cal.date(byAdding: .day, value: d - 1, to: first) { cells.append(GridDay(date: dd, inMonth: true)) }
+        }
+        while cells.count % 7 != 0, let last = cells.last,
+              let d = cal.date(byAdding: .day, value: 1, to: last.date) {
+            cells.append(GridDay(date: d, inMonth: false))
+        }
         return cells
+    }
+}
+
+/// A single day in the month grid. The highlight (today soft-fill / selected disc /
+/// hover) sits behind the number; the event dot keeps its own baseline below so every
+/// number aligns whether or not the day has events.
+private struct DayCellView: View {
+    let day: GridDay
+    let height: CGFloat
+    let isToday: Bool
+    let isSelected: Bool
+    let hasEvents: Bool
+    let isWeekend: Bool
+    let select: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        // Floor the disc at a two-digit width so "29" never gets clipped to "…", cap it
+        // so it stays a tidy circle on tall rows.
+        let disc = max(18, min(height - 8, 26))
+        Button(action: select) {
+            VStack(spacing: 3) {
+                ZStack {
+                    highlight.frame(width: disc, height: disc)
+                    Text("\(Calendar.current.component(.day, from: day.date))")
+                        .font(.system(size: 11, weight: weight, design: .rounded))
+                        .foregroundStyle(numberColor)
+                        .monospacedDigit()
+                        .fixedSize()              // never truncate the number
+                }
+                Circle()
+                    .fill(dotColor)
+                    .frame(width: 4, height: 4)
+            }
+            .frame(maxWidth: .infinity, minHeight: height, maxHeight: height)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.12), value: hovering)
+        .animation(.easeOut(duration: 0.16), value: isSelected)
+    }
+
+    @ViewBuilder private var highlight: some View {
+        if isSelected {
+            Circle().fill(Island.accent)
+                .shadow(color: Island.accent.opacity(0.45), radius: 5, y: 1)
+        } else if isToday {
+            Circle().fill(Island.accent.opacity(0.16))
+        } else if hovering && day.inMonth {
+            Circle().fill(Island.surfaceHover)
+        }
+    }
+
+    private var weight: Font.Weight {
+        isSelected || isToday ? .semibold : (day.inMonth ? .medium : .regular)
+    }
+
+    private var numberColor: Color {
+        if isSelected { return Island.onAccent }   // readable on the bright disc
+        if isToday { return Island.accent }
+        if !day.inMonth { return Island.tertiary.opacity(0.5) }
+        return isWeekend ? Island.secondary : Island.primary
+    }
+
+    private var dotColor: Color {
+        guard hasEvents else { return .clear }
+        if isSelected { return .white.opacity(0.9) }
+        return Island.accent.opacity(isToday ? 1 : 0.7)
     }
 }
 

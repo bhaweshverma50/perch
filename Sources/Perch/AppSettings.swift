@@ -152,7 +152,7 @@ final class AppSettings: ObservableObject {
         } else {
             enabledTabs = Set(Self.defaultTabs)
         }
-        hoverDwell = defaults.object(forKey: "hoverDwell") as? Double ?? 0.06
+        hoverDwell = defaults.object(forKey: "hoverDwell") as? Double ?? 0.2
         clipboardEnabled = defaults.object(forKey: "clipboardEnabled") as? Bool ?? true
         chargeEventsEnabled = defaults.object(forKey: "chargeEventsEnabled") as? Bool ?? true
         privacyDotsEnabled = defaults.object(forKey: "privacyDotsEnabled") as? Bool ?? true

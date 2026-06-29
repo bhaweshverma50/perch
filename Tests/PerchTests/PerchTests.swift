@@ -328,6 +328,35 @@ final class MediaParseTests: XCTestCase {
         XCTAssertEqual(MediaBridge.timeString(61), "1:01")
         XCTAssertEqual(MediaBridge.timeString(3599), "59:59")
     }
+
+    // MARK: Track-change scrubber guard
+
+    func testSameTrackTimingPassesThrough() {
+        let at = Date(timeIntervalSince1970: 1000)
+        let t = MediaBridge.resolveTiming(trackChanged: false, snapElapsed: 90, snapElapsedAt: at,
+                                          snapDuration: 200, lastDuration: 200, now: at)
+        XCTAssertEqual(t, MediaBridge.Timing(elapsed: 90, at: at, duration: 200))
+    }
+
+    func testTrackChangeWithStaleTimingRestartsAtZeroKeepingLastDuration() {
+        // New title, but elapsed/timestamp still belong to the previous track (stamped
+        // 30s ago) — must not drag the bar forward; keep the last good duration.
+        let now = Date(timeIntervalSince1970: 1000)
+        let stale = now.addingTimeInterval(-30)
+        let t = MediaBridge.resolveTiming(trackChanged: true, snapElapsed: 180, snapElapsedAt: stale,
+                                          snapDuration: 0, lastDuration: 200, now: now)
+        XCTAssertEqual(t.elapsed, 0)
+        XCTAssertEqual(t.at, now)
+        XCTAssertEqual(t.duration, 200)   // never collapses to a 1-second stub
+    }
+
+    func testTrackChangeWithFreshConsistentTimingIsTrusted() {
+        // A real new-track payload: freshly stamped, elapsed within the new duration.
+        let now = Date(timeIntervalSince1970: 1000)
+        let t = MediaBridge.resolveTiming(trackChanged: true, snapElapsed: 0, snapElapsedAt: now,
+                                          snapDuration: 240, lastDuration: 200, now: now)
+        XCTAssertEqual(t, MediaBridge.Timing(elapsed: 0, at: now, duration: 240))
+    }
 }
 
 final class MenuBarItemClassifierTests: XCTestCase {

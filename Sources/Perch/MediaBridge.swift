@@ -53,6 +53,9 @@ final class MediaBridge: ObservableObject {
     /// Elapsed-seconds anchor: live position = anchor + (now - anchorAt) while playing.
     private var anchorElapsed: Double = 0
     private var anchorAt = Date.distantPast
+    /// "title|artist|album" of the last applied snapshot — detects a real track change
+    /// so a title-only diff can't drag the scrubber with the previous track's timing.
+    private var lastTrackKey: String?
 
     private enum Player: String {
         case spotify = "Spotify"
@@ -148,15 +151,24 @@ final class MediaBridge: ObservableObject {
             positionSeconds = 0
             sourceName = nil
             sourceBundleID = nil
+            lastTrackKey = nil
             return
         }
         trackTitle = snap.title.isEmpty ? "—" : snap.title
         trackArtist = snap.artist
         trackAlbum = snap.album
         isPlaying = snap.playing
-        durationSeconds = snap.duration
-        anchorElapsed = snap.elapsed
-        anchorAt = snap.elapsedAt
+        // Resolve scrubber timing through the track-change guard so a stale title-only
+        // diff can't jump the bar forward then snap it to zero (the reported "jank").
+        let key = "\(snap.title)|\(snap.artist)|\(snap.album)"
+        let timing = Self.resolveTiming(trackChanged: key != lastTrackKey,
+                                        snapElapsed: snap.elapsed, snapElapsedAt: snap.elapsedAt,
+                                        snapDuration: snap.duration,
+                                        lastDuration: durationSeconds, now: Date())
+        lastTrackKey = key
+        anchorElapsed = timing.elapsed
+        anchorAt = timing.at
+        durationSeconds = timing.duration
         // Authoritative payloads replace art even with nil (track without artwork
         // must not keep the previous cover); art-less diffs keep what's showing.
         if snap.artworkAuthoritative { artwork = snap.artwork }
@@ -175,6 +187,31 @@ final class MediaBridge: ObservableObject {
         var live = isPlaying ? anchorElapsed + Date().timeIntervalSince(anchorAt) : anchorElapsed
         if durationSeconds > 0 { live = min(live, durationSeconds) }
         positionSeconds = max(0, live)
+    }
+
+    struct Timing: Equatable { let elapsed: Double; let at: Date; let duration: Double }
+
+    /// Scrubber timing for an incoming snapshot. On a track change the adapter often
+    /// re-sends the new title in a diff that STILL carries the previous track's
+    /// `elapsed`/`timestamp` (and a momentarily stale or zero `duration`). Applying that
+    /// verbatim makes the bar jump to the old position, then snap to zero when the real
+    /// duration lands — the jank. So on a change, trust the snapshot only when its
+    /// timestamp is fresh AND elapsed fits the duration; otherwise restart the track at
+    /// 0 and keep the last good duration (never collapse to a 1-second stub). Same-track
+    /// diffs pass straight through.
+    nonisolated static func resolveTiming(trackChanged: Bool,
+                                          snapElapsed: Double, snapElapsedAt: Date,
+                                          snapDuration: Double, lastDuration: Double,
+                                          now: Date) -> Timing {
+        guard trackChanged else {
+            return Timing(elapsed: snapElapsed, at: snapElapsedAt, duration: snapDuration)
+        }
+        let fresh = abs(now.timeIntervalSince(snapElapsedAt)) < 4
+        let consistent = snapDuration > 0 && snapElapsed <= snapDuration + 1
+        if fresh && consistent {
+            return Timing(elapsed: snapElapsed, at: snapElapsedAt, duration: snapDuration)
+        }
+        return Timing(elapsed: 0, at: now, duration: snapDuration > 0 ? snapDuration : lastDuration)
     }
 
     func playPause() {

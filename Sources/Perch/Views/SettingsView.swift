@@ -250,7 +250,9 @@ private struct GeneralPanel: View {
 
         SettingsGroup("Notch behavior") {
             ToggleRow("Open notch on hover", isOn: $settings.openOnHover)
-            SliderRow("Hover delay", value: $settings.hoverDwell, in: 0...0.4) { String(format: "%.2fs", $0) }
+            SliderRow("Hover delay before opening", value: $settings.hoverDwell, in: 0...3) {
+                $0 < 0.05 ? "Instant" : String(format: "%.2gs", $0)
+            }
             ToggleRow("Enable haptic feedback", isOn: $settings.hapticsEnabled)
             ToggleRow("Remember last tab", isOn: $settings.rememberLastTab)
         }

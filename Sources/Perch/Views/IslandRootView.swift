@@ -150,8 +150,8 @@ struct IslandRootView: View {
                 .frame(width: hull(for: .expanded).width,
                        height: hull(for: .expanded).height, alignment: .top)
                 .transition(.asymmetric(
-                    insertion: .opacity.animation(Motion.contentIn),
-                    removal: .opacity.animation(Motion.contentOut)))
+                    insertion: .opacity.animation(Motion.expandIn),
+                    removal: .opacity.animation(Motion.expandOut)))
         } else if phase == .compact {
             CompactNowPlaying(media: state.media, pomodoro: pomodoro,
                               hud: state.hud, brightness: state.brightness,

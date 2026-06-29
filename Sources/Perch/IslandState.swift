@@ -243,14 +243,45 @@ final class IslandState: ObservableObject {
                      focusActive: pomodoro.isActive)
     }
 
+    /// While a to/from-expanded spring is still settling, the hull is LOCKED: a new
+    /// phase change is held and only the LATEST intent commits when the lock lifts. This
+    /// is what stops fast open/close/open from interrupting a transition mid-fade and
+    /// smearing the content (ghosting) — the hull can't flip faster than it can settle.
+    private var phaseSettleWork: DispatchWorkItem?
+    private var settlingUntil = Date.distantPast
+
     private func setPhase(_ p: IslandPhase) {
+        guard phase != p else { phaseSettleWork?.cancel(); phaseSettleWork = nil; return }
+        let wait = settlingUntil.timeIntervalSinceNow
+        if wait > 0 {
+            phaseSettleWork?.cancel()
+            let work = DispatchWorkItem { [weak self] in self?.commitPhase(p) }
+            phaseSettleWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: work)
+            return
+        }
+        commitPhase(p)
+    }
+
+    /// Forced collapse (lock screen, pre-click) must not wait out the settle lock.
+    private func forcePhase(_ p: IslandPhase) {
+        phaseSettleWork?.cancel(); phaseSettleWork = nil
+        settlingUntil = .distantPast
+        commitPhase(p)
+    }
+
+    private func commitPhase(_ p: IslandPhase) {
+        phaseSettleWork = nil
         guard phase != p else { return }
         let from = phase
         withAnimation(Motion.phase(from: from, to: p)) {
             phase = p
         }
         onPhaseChange?(p)
-        if p == .expanded || from == .expanded { Haptics.snap() }
+        if p == .expanded || from == .expanded {
+            Haptics.snap()
+            settlingUntil = Date().addingTimeInterval(Motion.closeSettle)   // arm the lock
+        }
     }
 
     /// Re-derive the resting presentation when a background activity starts or
@@ -339,11 +370,12 @@ final class IslandState: ObservableObject {
     }
 
     /// Immediate collapse — e.g. before forwarding a synthetic menu-bar click.
+    /// Forces past the settle lock: a synthetic click can't wait for a spring.
     func collapseNow() {
         cancelCollapse()
         dwellWork?.cancel()
         dwellWork = nil
-        setPhase(restingPhase)
+        forcePhase(restingPhase)
     }
 
     func toggleIsland() {

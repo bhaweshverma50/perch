@@ -47,7 +47,7 @@ private struct FloatingSymbol: View {
 
     var body: some View {
         Image(systemName: symbol)
-            .font(.system(size: 20))
+            .font(.system(size: 26, weight: .light))
             .foregroundStyle(Island.tertiary)
             .offset(y: lifted ? -3 : 3)
             .brightness(lifted ? 0.06 : 0)
