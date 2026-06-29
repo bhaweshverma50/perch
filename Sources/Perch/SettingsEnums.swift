@@ -30,13 +30,14 @@ enum WeatherUnit: String, CaseIterable, Identifiable {
 /// A forced weather effect for TESTING the backdrop (so you can preview rain/snow/etc.
 /// without waiting for that real weather). `.auto` = use the live condition.
 enum WeatherPreviewCondition: String, CaseIterable, Identifiable {
-    case auto, clear, clouds, rain, snow, thunder, fog
+    case auto, clear, clouds, drizzle, rain, snow, thunder, fog
     var id: String { rawValue }
     var label: String {
         switch self {
         case .auto:    return "Auto (live)"
         case .clear:   return "Clear / Sun"
         case .clouds:  return "Cloudy"
+        case .drizzle: return "Drizzle"
         case .rain:    return "Rain"
         case .snow:    return "Snow"
         case .thunder: return "Thunder"
@@ -46,13 +47,23 @@ enum WeatherPreviewCondition: String, CaseIterable, Identifiable {
     /// The forced effect, or nil to use the live weather.
     var effect: WeatherEffect? {
         switch self {
-        case .auto:    return nil
-        case .clear:   return .sun
-        case .clouds:  return .clouds
-        case .rain:    return .rain
-        case .snow:    return .snow
-        case .thunder: return .thunder
-        case .fog:     return .fog
+        case .auto:              return nil
+        case .clear:             return .sun
+        case .clouds:            return .clouds
+        case .drizzle, .rain:    return .rain
+        case .snow:              return .snow
+        case .thunder:           return .thunder
+        case .fog:               return .fog
+        }
+    }
+    /// Precipitation heaviness for the forced effect (drizzle light, thunder heavy).
+    var strength: Double {
+        switch self {
+        case .drizzle: return 0.3
+        case .rain:    return 0.7
+        case .thunder: return 0.95
+        case .snow:    return 0.55
+        default:       return 0.7
         }
     }
 }

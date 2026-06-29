@@ -1,12 +1,15 @@
 import SwiftUI
 
-/// Animated weather backdrop drawn behind the open island. Particle effects (rain/snow)
-/// are a Canvas driven off a TimelineView clock with a fake-but-convincing physics feel
-/// — rain falls and SPLASHES off the bottom edge with a bounce; snow drifts. Clouds/fog
-/// drift at a speed set by the wind; sun glows + casts rotating rays. `intensity` (0…1)
-/// scales density + opacity. Honors Reduce Motion (a calm static frame, no churn).
+/// Animated weather backdrop drawn over the open island. Particle effects (rain/snow)
+/// are layered front/back for DEPTH — a near sharp layer over a far, smaller, dimmer,
+/// blurred one (parallax). `strength` (0…1) is how heavy the precipitation is (drizzle
+/// few + small, downpour many + long); `intensity` (0…1) is the user's animation level.
+/// Rain falls + slants along the wind and splashes off the bottom edge. Honors Reduce
+/// Motion (a calm static frame).
 struct WeatherBackdrop: View {
     let effect: WeatherEffect
+    /// Precipitation heaviness 0…1 (drizzle → downpour). Unused by sun/clouds/fog.
+    var strength: Double = 0.7
     let intensity: Double
     let isDay: Bool
     var windKph: Double = 0
@@ -27,9 +30,9 @@ struct WeatherBackdrop: View {
 
     @ViewBuilder private var content: some View {
         switch effect {
-        case .rain:    PrecipitationCanvas(kind: .rain, intensity: intensity, lightning: false, wind: windKph, windDir: windFromDegrees, reduce: reduceMotion)
-        case .thunder: PrecipitationCanvas(kind: .rain, intensity: intensity, lightning: true,  wind: windKph, windDir: windFromDegrees, reduce: reduceMotion)
-        case .snow:    PrecipitationCanvas(kind: .snow, intensity: intensity, lightning: false, wind: windKph, windDir: windFromDegrees, reduce: reduceMotion)
+        case .rain:    PrecipitationCanvas(kind: .rain, intensity: intensity, strength: strength, lightning: false, wind: windKph, windDir: windFromDegrees, reduce: reduceMotion)
+        case .thunder: PrecipitationCanvas(kind: .rain, intensity: intensity, strength: strength, lightning: true,  wind: windKph, windDir: windFromDegrees, reduce: reduceMotion)
+        case .snow:    PrecipitationCanvas(kind: .snow, intensity: intensity, strength: strength, lightning: false, wind: windKph, windDir: windFromDegrees, reduce: reduceMotion)
         case .clouds:  CloudsBackdrop(intensity: intensity, wind: windKph, reduce: reduceMotion)
         case .sun:     SunBackdrop(intensity: intensity, reduce: reduceMotion)
         case .fog:     FogBackdrop(intensity: intensity, wind: windKph, reduce: reduceMotion)
@@ -44,41 +47,49 @@ private func hash01(_ i: Int, _ salt: Int) -> Double {
     return x - floor(x)
 }
 
-/// Wind 0…~40 km/h → a drift multiplier ~0.4…1.6.
 private func windFactor(_ wind: Double) -> Double { 0.4 + min(max(wind, 0), 40) / 33 }
 
-// MARK: - Rain / snow / thunder
+// MARK: - Rain / snow / thunder (depth-layered, strength-driven)
 
 private struct PrecipitationCanvas: View {
     enum Kind { case rain, snow }
     let kind: Kind
     let intensity: Double
+    let strength: Double
     let lightning: Bool
     let wind: Double
     let windDir: Double
     let reduce: Bool
 
+    /// Total particle count scales with BOTH heaviness and the animation level.
     private var count: Int {
-        let base = kind == .rain ? 50.0 : 35.0
-        return Int(base + base * max(0, min(1, intensity)))   // calm ≈ 1.5×base, lively ≈ 2×
+        let maxN = kind == .rain ? 120.0 : 85.0
+        let s = max(0.12, min(1, strength))
+        return max(6, Int(maxN * s * (0.5 + 0.5 * max(0, min(1, intensity)))))
     }
 
-    /// Horizontal drift over a full fall, as a fraction of height. Eastward component of
-    /// the wind (meteorological "from" angle), scaled by speed and clamped so the slant
-    /// stays believable. Positive = drifts right.
+    /// Eastward drift over a full fall, fraction of height (positive = right).
     private var slantFraction: CGFloat {
-        let east = -sin(windDir * .pi / 180)                 // wind FROM west → blows east (+)
-        let speed = min(max(wind, 0), 45) / 45
-        return CGFloat(east * speed) * 0.7
+        let east = -sin(windDir * .pi / 180)
+        return CGFloat(east * (min(max(wind, 0), 45) / 45)) * 0.7
     }
 
     var body: some View {
         if reduce {
-            Canvas { ctx, size in draw(&ctx, size: size, t: 0.4, flash: 0) }
+            Canvas { ctx, size in
+                draw(&ctx, size: size, t: 0.4, flash: 0, near: false)
+                draw(&ctx, size: size, t: 0.4, flash: 0, near: true)
+            }
         } else {
             TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: false)) { tl in
                 let t = tl.date.timeIntervalSinceReferenceDate
-                Canvas { ctx, size in draw(&ctx, size: size, t: t, flash: flashOpacity(t)) }
+                ZStack {
+                    // Far layer: smaller, dimmer, slower, softly blurred → sits "behind".
+                    Canvas { ctx, size in draw(&ctx, size: size, t: t, flash: 0, near: false) }
+                        .blur(radius: 2.2)
+                    // Near layer: sharp, with the lightning flash.
+                    Canvas { ctx, size in draw(&ctx, size: size, t: t, flash: flashOpacity(t), near: true) }
+                }
             }
         }
     }
@@ -87,61 +98,63 @@ private struct PrecipitationCanvas: View {
         guard lightning else { return 0 }
         let cycle = t.truncatingRemainder(dividingBy: 5.5)
         if cycle < 0.06 { return 0.5 * intensity }
-        if cycle < 0.14 { return 0.22 * intensity }   // afterglow
-        if cycle < 0.20 { return 0.30 * intensity }   // double-strike
+        if cycle < 0.14 { return 0.22 * intensity }
+        if cycle < 0.20 { return 0.30 * intensity }
         return 0
     }
 
-    private func draw(_ ctx: inout GraphicsContext, size: CGSize, t: TimeInterval, flash: Double) {
+    private func draw(_ ctx: inout GraphicsContext, size: CGSize, t: TimeInterval, flash: Double, near: Bool) {
         let w = size.width, h = size.height
-        let alpha = (kind == .rain ? 0.42 : 0.6) * (0.6 + 0.4 * max(0, min(1, intensity)))
-
-        // Rain travels along this vector (down + wind drift); the streak is drawn along
-        // it AND each drop moves along it, so the slant matches the motion.
         let slantPx = slantFraction * h
         let vy = h + 10, vx = slantPx
         let vmag = max(1, hypot(vx, vy))
-        let (ux, uy) = (vx / vmag, vy / vmag)               // unit travel direction
+        let (ux, uy) = (vx / vmag, vy / vmag)
+        let baseAlpha = kind == .rain ? 0.46 : 0.62
 
         for i in 0..<count {
+            // Depth 0 (far) … 1 (near); split the population between the two layers.
+            let depth = hash01(i, 9)
+            if (depth >= 0.5) != near { continue }
+
+            let sizeScale = 0.5 + depth * 0.95      // far smaller, near bigger
+            let speedScale = 0.55 + depth * 0.75    // far slower → parallax
+            let alpha = baseAlpha * (0.35 + depth * 0.65)
+
             let lane = hash01(i, 0)
-            // Spawn a bit off the left/right edges so drifted drops still cover the hull.
             let startX = (lane * (w + abs(slantPx))) - (slantPx > 0 ? slantPx : 0)
-            let speed = 0.7 + hash01(i, 1) * 0.6
+            let spd = (0.7 + hash01(i, 1) * 0.6) * speedScale
 
             if kind == .rain {
-                // One cycle = fall (0…1) then splash (1…1.3). Slower than before.
-                let fall = 0.6 * speed
+                let fall = 0.6 * spd
                 let cyc = (hash01(i, 2) + t * fall).truncatingRemainder(dividingBy: 1.3)
                 if cyc <= 1.0 {
                     let x = startX + slantPx * cyc
                     let y = cyc * (h + 10)
-                    let len = 11 + hash01(i, 3) * 11
+                    let len = (6 + strength * 13 + hash01(i, 3) * 6) * sizeScale
                     var p = Path()
-                    p.move(to: CGPoint(x: x, y: y))                       // head
-                    p.addLine(to: CGPoint(x: x - ux * len, y: y - uy * len))  // tail, back along travel
-                    ctx.stroke(p, with: .color(.white.opacity(alpha)), lineWidth: 1.2)
+                    p.move(to: CGPoint(x: x, y: y))
+                    p.addLine(to: CGPoint(x: x - ux * len, y: y - uy * len))
+                    ctx.stroke(p, with: .color(.white.opacity(alpha)),
+                               lineWidth: (0.6 + strength * 0.9) * (0.7 + depth * 0.6))
                 } else {
-                    // Collision at the bottom edge where the drop lands: expanding ring +
-                    // two bounce droplets.
                     let landX = startX + slantPx * (h / (h + 10))
-                    let sp = (cyc - 1.0) / 0.3                  // 0…1 through the splash
-                    let r = CGFloat(sp) * 8
+                    let sp = (cyc - 1.0) / 0.3
+                    let r = CGFloat(sp) * (4 + 5 * sizeScale)
                     ctx.stroke(Path(ellipseIn: CGRect(x: landX - r, y: h - r * 0.5, width: r * 2, height: r)),
                                with: .color(.white.opacity(alpha * (1 - sp) * 0.85)), lineWidth: 1)
-                    let by = h - sin(sp * .pi) * 11
+                    let by = h - sin(sp * .pi) * (7 + 5 * sizeScale)
                     for dx in [-4.0, 4.0] {
                         ctx.fill(Path(ellipseIn: CGRect(x: landX + dx - 1, y: by - 1, width: 2, height: 2)),
                                  with: .color(.white.opacity(alpha * (1 - sp))))
                     }
                 }
             } else {
-                let x = startX
-                let fall = 0.16 * speed
+                let fall = 0.16 * spd
                 let yNorm = (hash01(i, 2) + t * fall).truncatingRemainder(dividingBy: 1.1) - 0.05
-                let sway = sin(t * (0.5 + speed) + Double(i)) * (8 + windFactor(wind) * 10)
-                let r = 1.6 + hash01(i, 3) * 2.4
-                ctx.fill(Path(ellipseIn: CGRect(x: x + sway - r, y: yNorm * h - r, width: r * 2, height: r * 2)),
+                let sway = sin(t * (0.5 + spd) + Double(i)) * (8 + windFactor(wind) * 10)
+                let r = (1.0 + strength * 2.2 + hash01(i, 3) * 1.2) * sizeScale
+                let x = startX + sway
+                ctx.fill(Path(ellipseIn: CGRect(x: x - r, y: yNorm * h - r, width: r * 2, height: r * 2)),
                          with: .color(.white.opacity(alpha)))
             }
         }
@@ -152,7 +165,7 @@ private struct PrecipitationCanvas: View {
     }
 }
 
-// MARK: - Clouds (wind-driven)
+// MARK: - Clouds (wind-driven, depth-layered)
 
 private struct CloudsBackdrop: View {
     let intensity: Double
@@ -172,26 +185,28 @@ private struct CloudsBackdrop: View {
     }
 
     private func clouds(at t: TimeInterval, in size: CGSize) -> some View {
-        let n = 5
+        let n = 6
         let drift = windFactor(wind)
         return ZStack {
             ForEach(0..<n, id: \.self) { i in
-                let speed = (0.018 + hash01(i, 1) * 0.022) * drift
-                let span = size.width + 280
+                let depth = hash01(i, 6)                       // 0 far … 1 near
+                let speed = (0.014 + hash01(i, 1) * 0.02) * drift * (0.5 + depth)
+                let span = size.width + 320
                 let x = (hash01(i, 0) * span + t * speed * span)
-                    .truncatingRemainder(dividingBy: span) - 140
-                let y = (0.10 + hash01(i, 2) * 0.6) * size.height
+                    .truncatingRemainder(dividingBy: span) - 160
+                let y = (0.08 + hash01(i, 2) * 0.6) * size.height
                 Ellipse()
-                    .fill(.white.opacity((0.10 + hash01(i, 3) * 0.08) * intensity))
-                    .frame(width: 170 + hash01(i, 4) * 150, height: 70 + hash01(i, 5) * 50)
-                    .blur(radius: 22)
+                    .fill(.white.opacity((0.06 + depth * 0.12) * intensity))
+                    .frame(width: (130 + hash01(i, 4) * 170) * (0.6 + depth * 0.7),
+                           height: (55 + hash01(i, 5) * 50) * (0.6 + depth * 0.7))
+                    .blur(radius: 26 - depth * 12)            // far blurrier → depth
                     .position(x: x, y: y)
             }
         }
     }
 }
 
-// MARK: - Sun
+// MARK: - Sun (soft glow + god-rays + breathing disc)
 
 private struct SunBackdrop: View {
     let intensity: Double
@@ -199,32 +214,40 @@ private struct SunBackdrop: View {
 
     var body: some View {
         GeometryReader { geo in
-            let center = CGPoint(x: geo.size.width * 0.84, y: geo.size.height * 0.2)
-            ZStack {
-                RadialGradient(colors: [Color(red: 1.0, green: 0.78, blue: 0.35).opacity(0.42 * intensity), .clear],
-                               center: .init(x: 0.84, y: 0.2), startRadius: 4, endRadius: geo.size.height * 1.2)
-                if reduce {
-                    rays(at: 0, center: center)
-                } else {
-                    TimelineView(.animation) { tl in
-                        rays(at: tl.date.timeIntervalSinceReferenceDate, center: center)
-                    }
+            let c = CGPoint(x: geo.size.width * 0.86, y: geo.size.height * 0.18)
+            if reduce {
+                sun(at: 0, center: c, size: geo.size)
+            } else {
+                TimelineView(.animation) { tl in
+                    sun(at: tl.date.timeIntervalSinceReferenceDate, center: c, size: geo.size)
                 }
             }
         }
     }
 
-    private func rays(at t: TimeInterval, center: CGPoint) -> some View {
-        ZStack {
-            ForEach(0..<10, id: \.self) { i in
-                Capsule()
-                    .fill(Color(red: 1.0, green: 0.82, blue: 0.4).opacity(0.16 * intensity))
-                    .frame(width: 3.5, height: 80)
-                    .offset(y: -54)
-                    .rotationEffect(.degrees(Double(i) / 10 * 360 + t * 7))
+    private let warm = Color(red: 1.0, green: 0.80, blue: 0.42)
+
+    private func sun(at t: TimeInterval, center c: CGPoint, size: CGSize) -> some View {
+        let breathe = 1 + sin(t * 0.5) * 0.05
+        return ZStack {
+            // Soft ambient warm wash from the corner.
+            RadialGradient(colors: [warm.opacity(0.26 * intensity), .clear],
+                           center: .init(x: 0.86, y: 0.18), startRadius: 6, endRadius: size.height * 1.25)
+            // Wide, very soft god-rays (blurred gradient wedges) — gentle, not spiky.
+            ForEach(0..<4, id: \.self) { i in
+                LinearGradient(colors: [warm.opacity(0.07 * intensity), .clear],
+                               startPoint: .top, endPoint: .bottom)
+                    .frame(width: 34, height: size.height * 1.4)
+                    .blur(radius: 12)
+                    .rotationEffect(.degrees(Double(i) * 48 - 24 + sin(t * 0.2 + Double(i)) * 4))
+                    .position(c)
             }
+            // Soft sun disc: a blurred halo + a brighter core, gently breathing.
+            Circle().fill(warm.opacity(0.5 * intensity))
+                .frame(width: 46 * breathe, height: 46 * breathe).blur(radius: 12).position(c)
+            Circle().fill(warm.opacity(0.7 * intensity))
+                .frame(width: 22 * breathe, height: 22 * breathe).blur(radius: 3).position(c)
         }
-        .position(center)
     }
 }
 
@@ -251,15 +274,16 @@ private struct FogBackdrop: View {
         let drift = windFactor(wind)
         return ZStack {
             ForEach(0..<4, id: \.self) { i in
-                let speed = (0.012 + hash01(i, 1) * 0.018) * drift
+                let depth = hash01(i, 6)
+                let speed = (0.012 + hash01(i, 1) * 0.018) * drift * (0.5 + depth)
                 let span = size.width + 200
                 let x = (hash01(i, 0) * span + t * speed * span)
                     .truncatingRemainder(dividingBy: span) - 100
                 let y = (0.18 + Double(i) * 0.22) * size.height
                 Capsule()
-                    .fill(.white.opacity(0.10 * intensity))
+                    .fill(.white.opacity((0.06 + depth * 0.07) * intensity))
                     .frame(width: size.width, height: 46)
-                    .blur(radius: 24)
+                    .blur(radius: 28 - depth * 10)
                     .position(x: x, y: y)
             }
         }

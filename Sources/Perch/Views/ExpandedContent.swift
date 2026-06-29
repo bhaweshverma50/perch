@@ -79,10 +79,12 @@ private struct ExpandedWeatherBackdrop: View {
             if let forced = settings.weatherPreviewCondition.effect {
                 // Testing override: play a chosen effect even without live data (with a
                 // default slant so the angle reads).
-                WeatherBackdrop(effect: forced, intensity: settings.weatherAnimation.intensity,
+                WeatherBackdrop(effect: forced, strength: settings.weatherPreviewCondition.strength,
+                                intensity: settings.weatherAnimation.intensity,
                                 isDay: true, windKph: 24, windFromDegrees: 250)
             } else if let now = weather.current {
                 WeatherBackdrop(effect: now.condition.effect(isDay: now.isDay),
+                                strength: now.condition.precipStrength,
                                 intensity: settings.weatherAnimation.intensity,
                                 isDay: now.isDay, windKph: now.windKph, windFromDegrees: now.windFromDegrees)
             }

@@ -52,6 +52,17 @@ enum WeatherCondition: String, Equatable {
         }
     }
 
+    /// Precipitation heaviness 0…1 for the particle density/size (non-precip → mid).
+    var precipStrength: Double {
+        switch self {
+        case .drizzle: return 0.3
+        case .rain:    return 0.7
+        case .thunder: return 0.95
+        case .snow:    return 0.55
+        default:       return 0.6
+        }
+    }
+
     /// The backdrop animation this condition plays.
     func effect(isDay: Bool) -> WeatherEffect {
         switch self {
