@@ -61,3 +61,17 @@ enum AudioDSP {
         return bands.map { min(1, $0 / peak) }
     }
 }
+
+/// One-pole attack/decay smoother so the visuals breathe instead of strobing.
+/// `attack`/`decay` are 0…1 step fractions toward the target per call (1 = snap).
+struct Envelope {
+    let attack: Float
+    let decay: Float
+    private var value: Float = 0
+    init(attack: Float, decay: Float) { self.attack = attack; self.decay = decay }
+    mutating func step(target: Float) -> Float {
+        let k = target > value ? attack : decay
+        value += (target - value) * k
+        return value
+    }
+}
