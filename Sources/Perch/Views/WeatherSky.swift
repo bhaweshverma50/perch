@@ -32,45 +32,47 @@ struct WeatherSkyPalette: Equatable {
 
         func rgb(_ r: Double, _ g: Double, _ b: Double) -> Color { Color(red: r, green: g, blue: b) }
 
+        // Deep tones — the sky reads as a moody upper band over the black island, so
+        // white text stays crisp instead of washing out on a light slab.
         switch condition {
         case .clear, .partlyCloudy:
             let cloudy = condition == .partlyCloudy
             var p: WeatherSkyPalette
             switch time {
             case .day:
-                p = .init(top: rgb(0.10, 0.30, 0.52), bottom: rgb(0.22, 0.50, 0.74),
-                          light: warmSun, lightOpacity: 0.6, cloud: white, cloudOpacity: 0, cloudDark: false)
+                p = .init(top: rgb(0.05, 0.13, 0.27), bottom: rgb(0.11, 0.26, 0.44),
+                          light: warmSun, lightOpacity: 0.55, cloud: white, cloudOpacity: 0, cloudDark: false)
             case .dawn:
-                p = .init(top: rgb(0.18, 0.22, 0.44), bottom: rgb(0.80, 0.47, 0.32),
-                          light: dawnSun, lightOpacity: 0.55, cloud: rgb(0.95, 0.85, 0.82), cloudOpacity: 0, cloudDark: false)
+                p = .init(top: rgb(0.10, 0.11, 0.26), bottom: rgb(0.52, 0.28, 0.22),
+                          light: dawnSun, lightOpacity: 0.5, cloud: rgb(0.9, 0.78, 0.74), cloudOpacity: 0, cloudDark: false)
             case .dusk:
-                p = .init(top: rgb(0.16, 0.13, 0.34), bottom: rgb(0.72, 0.34, 0.30),
-                          light: duskSun, lightOpacity: 0.55, cloud: rgb(0.9, 0.7, 0.7), cloudOpacity: 0, cloudDark: false)
+                p = .init(top: rgb(0.09, 0.07, 0.20), bottom: rgb(0.46, 0.20, 0.21),
+                          light: duskSun, lightOpacity: 0.5, cloud: rgb(0.85, 0.62, 0.62), cloudOpacity: 0, cloudDark: false)
             case .night:
-                p = .init(top: rgb(0.04, 0.06, 0.16), bottom: rgb(0.10, 0.16, 0.30),
-                          light: moon, lightOpacity: 0.38, cloud: rgb(0.6, 0.66, 0.80), cloudOpacity: 0, cloudDark: false)
+                p = .init(top: rgb(0.02, 0.04, 0.11), bottom: rgb(0.06, 0.10, 0.22),
+                          light: moon, lightOpacity: 0.35, cloud: rgb(0.5, 0.56, 0.70), cloudOpacity: 0, cloudDark: false)
             }
             if cloudy { p.cloudOpacity = (time == .night) ? 0.4 : 0.5 }
             return p
 
         case .cloudy:
-            return .init(top: rgb(0.16, 0.18, 0.22), bottom: rgb(0.27, 0.30, 0.35),
-                         light: .clear, lightOpacity: 0, cloud: rgb(0.55, 0.60, 0.67), cloudOpacity: 0.55, cloudDark: false)
+            return .init(top: rgb(0.10, 0.12, 0.15), bottom: rgb(0.18, 0.21, 0.26),
+                         light: .clear, lightOpacity: 0, cloud: rgb(0.48, 0.53, 0.61), cloudOpacity: 0.55, cloudDark: false)
         case .drizzle:
-            return .init(top: rgb(0.13, 0.16, 0.20), bottom: rgb(0.22, 0.27, 0.32),
-                         light: .clear, lightOpacity: 0, cloud: rgb(0.42, 0.48, 0.55), cloudOpacity: 0.55, cloudDark: true)
+            return .init(top: rgb(0.08, 0.10, 0.13), bottom: rgb(0.15, 0.19, 0.24),
+                         light: .clear, lightOpacity: 0, cloud: rgb(0.38, 0.44, 0.52), cloudOpacity: 0.55, cloudDark: true)
         case .rain:
-            return .init(top: rgb(0.09, 0.11, 0.15), bottom: rgb(0.16, 0.20, 0.26),
-                         light: .clear, lightOpacity: 0, cloud: rgb(0.27, 0.32, 0.40), cloudOpacity: 0.62, cloudDark: true)
+            return .init(top: rgb(0.05, 0.07, 0.10), bottom: rgb(0.11, 0.15, 0.20),
+                         light: .clear, lightOpacity: 0, cloud: rgb(0.24, 0.29, 0.37), cloudOpacity: 0.62, cloudDark: true)
         case .thunder:
-            return .init(top: rgb(0.05, 0.06, 0.09), bottom: rgb(0.11, 0.13, 0.18),
-                         light: .clear, lightOpacity: 0, cloud: rgb(0.15, 0.18, 0.24), cloudOpacity: 0.7, cloudDark: true)
+            return .init(top: rgb(0.03, 0.04, 0.06), bottom: rgb(0.08, 0.10, 0.14),
+                         light: .clear, lightOpacity: 0, cloud: rgb(0.14, 0.17, 0.23), cloudOpacity: 0.7, cloudDark: true)
         case .snow:
-            return .init(top: rgb(0.20, 0.24, 0.30), bottom: rgb(0.34, 0.40, 0.48),
-                         light: moon, lightOpacity: time == .night ? 0.22 : 0.18, cloud: rgb(0.82, 0.87, 0.94), cloudOpacity: 0.5, cloudDark: false)
+            return .init(top: rgb(0.12, 0.15, 0.20), bottom: rgb(0.22, 0.28, 0.35),
+                         light: moon, lightOpacity: time == .night ? 0.22 : 0.16, cloud: rgb(0.72, 0.78, 0.88), cloudOpacity: 0.5, cloudDark: false)
         case .fog:
-            return .init(top: rgb(0.18, 0.20, 0.23), bottom: rgb(0.31, 0.34, 0.38),
-                         light: .clear, lightOpacity: 0, cloud: rgb(0.60, 0.64, 0.69), cloudOpacity: 0.55, cloudDark: false)
+            return .init(top: rgb(0.11, 0.13, 0.16), bottom: rgb(0.20, 0.23, 0.27),
+                         light: .clear, lightOpacity: 0, cloud: rgb(0.52, 0.57, 0.63), cloudOpacity: 0.55, cloudDark: false)
         }
     }
 }
@@ -106,14 +108,17 @@ struct WeatherSky: View {
                 }
             }
         }
-        // Keep the TOP (notch row + the rounded fillets) BLACK so the cutout + curves
-        // blend in, exactly like the album ambience does — the sky fades in below.
+        // A sky BAND up top, fading to black toward the bottom where the content sits —
+        // so it reads as moody sky above the cards, not a flat slab over everything. The
+        // very top stays black so the notch cutout + rounded fillets blend in.
         .mask(
             LinearGradient(stops: [
                 .init(color: .clear, location: 0.0),
-                .init(color: .clear, location: 0.07),
-                .init(color: .white, location: 0.28),
-                .init(color: .white, location: 1.0),
+                .init(color: .clear, location: 0.06),
+                .init(color: .white, location: 0.24),
+                .init(color: .white, location: 0.50),
+                .init(color: .white.opacity(0.12), location: 0.86),
+                .init(color: .clear, location: 1.0),
             ], startPoint: .top, endPoint: .bottom)
         )
     }
