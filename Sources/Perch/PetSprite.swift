@@ -21,11 +21,18 @@ struct PetSprite {
               manifest.frameSize > 0
         else { return nil }
 
+        // Slice a square-frame sheet in row-major order — works for a single row (our
+        // generated pet) AND for 2-D grids (most sprite sheets found online). Frame
+        // index = row*cols + col, which is what manifests reference.
         let fs = manifest.frameSize
+        let cols = cg.width / fs
+        let rows = max(1, cg.height / fs)
         var frames: [CGImage] = []
-        for i in 0..<(cg.width / fs) {
-            if let f = cg.cropping(to: CGRect(x: i * fs, y: 0, width: fs, height: cg.height)) {
-                frames.append(f)
+        for r in 0..<rows {
+            for c in 0..<cols {
+                if let f = cg.cropping(to: CGRect(x: c * fs, y: r * fs, width: fs, height: fs)) {
+                    frames.append(f)
+                }
             }
         }
         guard !frames.isEmpty else { return nil }
