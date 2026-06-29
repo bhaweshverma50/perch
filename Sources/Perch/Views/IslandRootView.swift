@@ -172,7 +172,7 @@ struct IslandRootView: View {
             // Truly idle and nothing else going on: the little blinking face. Built
             // only when the setting is on (gated here, not inside the view).
             IdleFace(notchCenter: idleFaceCenter, lipHeight: IslandMetrics.idleFaceLip,
-                     media: state.media, av: state.av)
+                     media: state.media, av: state.av, faceEvent: state.faceEvent)
                 .frame(width: hull(for: .idle).width,
                        height: hull(for: .idle).height)
         } else if geometry.isSynthetic {

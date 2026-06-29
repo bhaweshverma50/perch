@@ -40,6 +40,10 @@ enum IslandTab: String, CaseIterable, Identifiable {
 /// (phase, tab, counts that drive sizing). Continuous streams — the 1Hz media
 /// position, EQ time, HUD levels — are observed by the leaf views that draw them,
 /// so a position tick never re-renders the whole island.
+/// A transient one-shot the idle face plays as a brief beat (relief when a focus session
+/// ends; a "noticed" glance when something's copied). Auto-clears after ~2s.
+enum FaceEvent: Equatable { case none, focusEnded, copied }
+
 @MainActor
 final class IslandState: ObservableObject {
     @Published private(set) var phase: IslandPhase = .idle
@@ -49,6 +53,9 @@ final class IslandState: ObservableObject {
     /// then settles back to just art + EQ. Drives both the compact content and its hull
     /// height (the title needs the under-notch slot; steady compact doesn't).
     @Published private(set) var sneaking = false
+    /// One-shot for the idle face (focus-end relief / clipboard "noticed"); auto-clears.
+    @Published private(set) var faceEvent: FaceEvent = .none
+    private var faceEventWork: DispatchWorkItem?
 
     var isExpanded: Bool { phase == .expanded }
 
@@ -119,6 +126,19 @@ final class IslandState: ObservableObject {
         pomodoro.$isRunning.removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.restingChanged() }
+            .store(in: &bag)
+        // Focus session ends (running → stopped) → a relief beat as the face reappears.
+        pomodoro.$isRunning.removeDuplicates().dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] running in if !running { self?.emitFaceEvent(.focusEnded) } }
+            .store(in: &bag)
+        // Something copied (clip count grows) → a quick "noticed" glance while idle.
+        clipboard.$items.map(\.count)
+            .scan((prev: -1, cur: 0)) { ($0.cur, $1) }
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] pair in
+                if pair.prev >= 0 && pair.cur > pair.prev { self?.emitFaceEvent(.copied) }
+            }
             .store(in: &bag)
         media.$isPlaying.removeDuplicates()
             .receive(on: DispatchQueue.main)
@@ -339,6 +359,15 @@ final class IslandState: ObservableObject {
         sneakWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + Double(max(1, settings.mediaInactivityTimeout)),
                                       execute: work)
+    }
+
+    /// Fire a one-shot face beat; auto-clears so the next appearance doesn't replay it.
+    private func emitFaceEvent(_ e: FaceEvent) {
+        faceEvent = e
+        faceEventWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.faceEvent = .none }
+        faceEventWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.2, execute: work)
     }
 
     private func refreshLyrics() {

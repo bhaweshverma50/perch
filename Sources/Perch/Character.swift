@@ -12,6 +12,8 @@ enum FaceState: String, Codable, CaseIterable, Sendable {
     case idle, happy, sleepy, asleep, boop, pet
     /// Externally driven (not from mood/interaction): mic/cam live, and tap-spam.
     case aware, irritated
+    /// One-shot beats: relief when a focus session ends; a glance when something's copied.
+    case celebrate, noticed
 }
 
 /// Parametric eye silhouette.

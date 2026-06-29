@@ -24,6 +24,8 @@ struct IdleFace: View {
     @ObservedObject var media: MediaBridge
     /// Mic/cam in use → an "aware" watching look (privacy awareness).
     @ObservedObject var av: AVActivityMonitor
+    /// A one-shot beat pushed from IslandState (focus-end relief / clipboard "noticed").
+    let faceEvent: FaceEvent
 
     @ObservedObject private var settings = AppSettings.shared
     @State private var hovering = false
@@ -32,6 +34,8 @@ struct IdleFace: View {
     @State private var motor = FaceMotor()
     @State private var boopStreak = BoopStreak()
     @State private var irritatedUntil: TimeInterval = 0   // tap-spam → brief irritation
+    @State private var eventKind: FaceEvent = .none       // active one-shot beat
+    @State private var eventUntil: TimeInterval = 0
 
     private let maxGlance: CGFloat = 3
     private let bezelGap: CGFloat = 6             // room above the eyes for brows / accents
@@ -50,10 +54,17 @@ struct IdleFace: View {
             let mood = Motion.reduceMotion ? Mood.alert : Self.mood(idleSeconds: frame.idleSeconds)
             let petting = frame.petting && !Motion.reduceMotion
             let baseState = Self.faceState(mood: mood, hovering: hovering, boop: boop, petting: petting)
-            // Context overrides: tap-spam → irritated (wins); else mic/cam live → aware.
-            let aware = av.isActive && (baseState == .idle || baseState == .sleepy || baseState == .asleep)
+            // Precedence: irritated (spam) > direct interaction > one-shot beat > mic/cam
+            // aware > mood drift. Beats/aware only override the non-interactive states.
+            let interacting = baseState == .boop || baseState == .pet || baseState == .happy
+            let event: FaceState? = (t < eventUntil)
+                ? (eventKind == .focusEnded ? .celebrate : eventKind == .copied ? .noticed : nil)
+                : nil
+            let aware = av.isActive && !interacting && event == nil
             let irritated = t < irritatedUntil
-            let state: FaceState = irritated ? .irritated : (aware ? .aware : baseState)
+            let state: FaceState = irritated ? .irritated
+                : interacting ? baseState
+                : (event ?? (aware ? .aware : baseState))
 
             let awake = mood == .alert || mood == .relaxed
             let playing = media.isPlaying && settings.showMusicLiveActivity
@@ -69,7 +80,9 @@ struct IdleFace: View {
             let glance: CGSize = {
                 if Motion.reduceMotion { return .zero }
                 if state == .aware { return CGSize(width: CGFloat(sin(t * .pi * 2 / 2.2)) * 2.2, height: 0) } // scan
-                if boop || state == .happy || state == .pet || state == .irritated || !awake { return .zero }
+                if state == .noticed { return CGSize(width: 0, height: 3) }  // glance down at the copy
+                if boop || state == .happy || state == .pet || state == .celebrate
+                    || state == .irritated || !awake { return .zero }
                 return Self.eyeOffset(cursor: cursor, center: notchCenter, max: maxGlance)
             }()
 
@@ -102,6 +115,8 @@ struct IdleFace: View {
             .padding(.bottom, bottomInset)
         }
         .accessibilityHidden(true)
+        .onAppear { triggerEvent(faceEvent) }
+        .onChange(of: faceEvent) { _, new in triggerEvent(new) }
     }
 
     // MARK: - One eye (brow + shape + shine)
@@ -117,7 +132,7 @@ struct IdleFace: View {
             }
 
             switch state {
-            case .happy:
+            case .happy, .celebrate:
                 HappyEyeArc().stroke(color, style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
             case .pet:
                 HeartShape().fill(Self.heartColor)          // heart eyes
@@ -136,7 +151,7 @@ struct IdleFace: View {
             }
         }
         .frame(width: eyeSize.width, height: eyeSize.height)
-        .offset(state == .happy || state == .pet ? .zero : glance)
+        .offset(state == .happy || state == .pet || state == .celebrate ? .zero : glance)
         .animation(Motion.reduceMotion ? nil : .easeInOut(duration: 0.14), value: state)
     }
 
@@ -163,6 +178,11 @@ struct IdleFace: View {
             sleepZ(t: t)
         } else if state == .pet {
             floatSymbol("♥", color: Self.heartColor, t: t, size: 11)
+        } else if state == .celebrate {
+            floatSymbol("✦", color: Self.cheerColor, t: t, size: 12)   // focus done — nice work
+        } else if state == .noticed {
+            Text("✓").font(.system(size: 10, weight: .heavy, design: .rounded))
+                .foregroundStyle(Self.cheerColor).offset(y: -3)
         } else if state == .irritated {
             Text("💢").font(.system(size: 11)).offset(y: -3)
         } else if state == .aware {
@@ -218,6 +238,18 @@ struct IdleFace: View {
 
     static let heartColor = Color(red: 1.0, green: 0.42, blue: 0.62)
     static let angryColor = Color(red: 1.0, green: 0.40, blue: 0.35)
+    static let cheerColor = Color(red: 0.32, green: 0.82, blue: 0.46)
+
+    /// Start a one-shot beat. `onAppear` catches a focus-end fired as the face returns;
+    /// `onChange` catches copies that happen while it's already on screen.
+    private func triggerEvent(_ e: FaceEvent) {
+        guard e != .none else { return }
+        eventKind = e
+        eventUntil = Date().timeIntervalSinceReferenceDate + (e == .focusEnded ? 2.0 : 1.1)
+        guard e == .focusEnded, !Motion.reduceMotion else { return }
+        bounce = 1.14
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.24) { bounce = 1 }
+    }
 
     // MARK: - Eye geometry per mood (pure)
 
