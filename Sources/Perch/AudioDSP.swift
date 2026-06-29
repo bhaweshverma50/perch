@@ -49,6 +49,15 @@ enum AudioDSP {
                 vDSP_zvmags(&split, 1, &mags, 1, vDSP_Length(half))
             }
         }
+        return groupBands(mags: mags, fftSize: n, count: count, sampleRate: sampleRate)
+    }
+
+    /// Group a half-spectrum magnitude-squared array (`mags`, length `fftSize/2`)
+    /// into `count` log-spaced bands, each averaged over its bins and normalized
+    /// 0…1 against the loudest band this frame. Shared by `AudioDSP.bands` and
+    /// `AudioFFT.bands` so the band-grouping/normalization lives in one place.
+    static func groupBands(mags: [Float], fftSize n: Int, count: Int, sampleRate: Float) -> [Float] {
+        let half = n / 2
         var bands = [Float](repeating: 0, count: count)
         var counts = [Int](repeating: 0, count: count)
         for bin in 1..<half {
@@ -60,6 +69,60 @@ enum AudioDSP {
         let peak = bands.max() ?? 0
         guard peak > 1e-6 else { return [Float](repeating: 0, count: count) }
         return bands.map { min(1, $0 / peak) }
+    }
+}
+
+/// A reusable FFT that owns a `vDSP_create_fftsetup` + Hann window for a FIXED
+/// `size` (built once, destroyed in `deinit`). Use this on the hot capture path
+/// instead of `AudioDSP.bands`, which builds and tears down an FFT setup per call.
+/// Produces the same log-spaced bands as `AudioDSP.bands` (shared `groupBands`).
+///
+/// NOT thread-safe; confine to one queue. (The audio monitor only ever touches it
+/// on its sample queue, so `@unchecked Sendable` is sound there.)
+final class AudioFFT: @unchecked Sendable {
+    private let size: Int
+    private let half: Int
+    private let log2n: vDSP_Length
+    private let setup: FFTSetup
+    private let window: [Float]
+
+    init(size: Int) {
+        // Round to the largest power-of-two ≤ size so vDSP's radix-2 FFT is valid.
+        let n = 1 << Int(log2(Double(max(2, size))))
+        self.size = n
+        self.half = n / 2
+        self.log2n = vDSP_Length(log2(Float(n)))
+        self.setup = vDSP_create_fftsetup(log2n, FFTRadix(kFFTRadix2))!
+        var w = [Float](repeating: 0, count: n)
+        vDSP_hann_window(&w, vDSP_Length(n), Int32(vDSP_HANN_NORM))
+        self.window = w
+    }
+
+    deinit { vDSP_destroy_fftsetup(setup) }
+
+    /// Magnitude spectrum of `samples` grouped into `count` log-spaced bands,
+    /// normalized 0…1. `samples` is zero-padded or truncated to the fixed `size`.
+    func bands(_ samples: [Float], count: Int, sampleRate: Float) -> [Float] {
+        guard count > 0 else { return [] }
+        var input = [Float](repeating: 0, count: size)
+        let take = min(size, samples.count)
+        if take > 0 { input.replaceSubrange(0..<take, with: samples[0..<take]) }
+        var windowed = [Float](repeating: 0, count: size)
+        vDSP_vmul(input, 1, window, 1, &windowed, 1, vDSP_Length(size))
+        var real = [Float](repeating: 0, count: half)
+        var imag = [Float](repeating: 0, count: half)
+        var mags = [Float](repeating: 0, count: half)
+        real.withUnsafeMutableBufferPointer { rp in
+            imag.withUnsafeMutableBufferPointer { ip in
+                var split = DSPSplitComplex(realp: rp.baseAddress!, imagp: ip.baseAddress!)
+                windowed.withUnsafeBytes {
+                    vDSP_ctoz($0.bindMemory(to: DSPComplex.self).baseAddress!, 2, &split, 1, vDSP_Length(half))
+                }
+                vDSP_fft_zrip(setup, &split, 1, log2n, FFTDirection(FFT_FORWARD))
+                vDSP_zvmags(&split, 1, &mags, 1, vDSP_Length(half))
+            }
+        }
+        return AudioDSP.groupBands(mags: mags, fftSize: size, count: count, sampleRate: sampleRate)
     }
 }
 

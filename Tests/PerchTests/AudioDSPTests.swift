@@ -36,6 +36,15 @@ final class AudioDSPTests: XCTestCase {
         XCTAssertEqual(bands.firstIndex(of: bands.max()!), AudioDSP.bandIndex(forHz: freq, count: 8, sampleRate: sr))
     }
 
+    func testAudioFFTMatchesPureBandsForSine() {
+        let sr: Float = 44100; let n = 1024; let freq: Float = 3000
+        let s = (0..<n).map { Float(sin(2 * .pi * Double(freq) * Double($0) / Double(sr))) }
+        let pure = AudioDSP.bands(from: s, count: 8, sampleRate: sr)
+        let reused = AudioFFT(size: n).bands(s, count: 8, sampleRate: sr)
+        XCTAssertEqual(pure.firstIndex(of: pure.max()!), reused.firstIndex(of: reused.max()!))
+        for i in 0..<8 { XCTAssertEqual(pure[i], reused[i], accuracy: 1e-4) }
+    }
+
     func testEnvelopeRisesByAttackAndFallsByDecay() {
         var e = Envelope(attack: 0.5, decay: 0.1)
         let up1 = e.step(target: 1); XCTAssertEqual(up1, 0.5, accuracy: 1e-5)
