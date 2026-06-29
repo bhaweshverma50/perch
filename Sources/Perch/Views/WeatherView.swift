@@ -17,7 +17,7 @@ struct WeatherTile: View {
         VStack(alignment: .leading, spacing: 7) {
             location
             content
-            Spacer(minLength: 0)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .foregroundStyle(.white)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -61,30 +61,33 @@ struct WeatherTile: View {
 
     private func reading(_ now: WeatherNow) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            // Hero: condition glyph + big temperature.
+            Spacer(minLength: 6)
+            // Hero: condition glyph + big temperature, vertically centred in the column.
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Image(systemName: now.condition.symbol(isDay: now.isDay))
-                    .font(.system(size: 30))
+                    .font(.system(size: 36))
                     .symbolRenderingMode(.multicolor)
-                    .frame(width: 34, alignment: .leading)
+                    .frame(width: 40, alignment: .leading)
                     .accessibilityHidden(true)
 
                 HStack(alignment: .firstTextBaseline, spacing: 1) {
                     Text("\(Int(now.temperature.rounded()))")
-                        .font(.system(size: 30, weight: .bold, design: .rounded))
+                        .font(.system(size: 38, weight: .bold, design: .rounded))
                     Text(unitSymbol)
-                        .font(.system(size: 15, weight: .semibold, design: .rounded))
+                        .font(.system(size: 17, weight: .semibold, design: .rounded))
                         .foregroundStyle(Island.secondary)
                 }
             }
 
             Text(now.condition.label)
-                .font(.system(size: 12, weight: .medium))
+                .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Island.primary)
                 .lineLimit(1)
 
-            footnote(now)
+            Spacer(minLength: 6)
+            footnote(now)   // pinned to the bottom of the column
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
 
