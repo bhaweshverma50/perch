@@ -92,7 +92,10 @@ final class AudioFFT: @unchecked Sendable {
         self.size = n
         self.half = n / 2
         self.log2n = vDSP_Length(log2(Float(n)))
-        self.setup = vDSP_create_fftsetup(log2n, FFTRadix(kFFTRadix2))!
+        guard let setup = vDSP_create_fftsetup(log2n, FFTRadix(kFFTRadix2)) else {
+            fatalError("AudioFFT: vDSP_create_fftsetup failed for size \(n)")
+        }
+        self.setup = setup
         var w = [Float](repeating: 0, count: n)
         vDSP_hann_window(&w, vDSP_Length(n), Int32(vDSP_HANN_NORM))
         self.window = w

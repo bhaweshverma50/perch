@@ -27,7 +27,7 @@ final class AudioLevelMonitor: NSObject, ObservableObject {
     /// False until real buffers actually flow; consumers fall back to the sim while false.
     @Published private(set) var hasLiveAudio = false
 
-    nonisolated private static let log = Logger(subsystem: "com.perch.app", category: "AudioLevel")
+    nonisolated fileprivate static let log = Logger(subsystem: "com.perch.app", category: "AudioLevel")
 
     /// Off-main DSP, confined to `sampleQueue`. `nonisolated` so the sample-queue
     /// callback can reach it without hopping to the main actor.
@@ -35,9 +35,22 @@ final class AudioLevelMonitor: NSObject, ObservableObject {
 
     private let sampleQueue = DispatchQueue(label: "com.perch.app.audiolevel", qos: .userInitiated)
     private var stream: SCStream?
+    /// A fresh forwarder is created PER capture session. It holds the monitor weakly,
+    /// so `SCStream` (which retains its delegate and outputs strongly) no longer
+    /// strongly retains `self` — that breaks the `self → stream → self` cycle. A late
+    /// buffer from a previous session routes through that session's OLD forwarder,
+    /// whose `monitor` has been niled in `stop()`, so it can't touch live state.
+    private var forwarder: StreamOutputForwarder?
     private var running = false
 
     // MARK: Lifecycle
+
+    deinit {
+        // Reachable now that the retain cycle is broken: stop any in-flight capture so
+        // the screen-recording indicator doesn't stay on if an owner drops us without
+        // calling stop(). Completion-handler form (deinit can't await).
+        stream?.stopCapture { _ in }
+    }
 
     /// Idempotent: a second `start()` while running is a no-op.
     func start() {
@@ -52,6 +65,10 @@ final class AudioLevelMonitor: NSObject, ObservableObject {
         hasLiveAudio = false
         level = 0
         bands = [Float](repeating: 0, count: Self.bandCount)
+        // Sever the back-ref so any in-flight buffers from this session no-op rather
+        // than flipping hasLiveAudio/level/bands during a later session.
+        forwarder?.monitor = nil
+        forwarder = nil
         guard let stream else { return }
         self.stream = nil
         Task {
@@ -81,14 +98,23 @@ final class AudioLevelMonitor: NSObject, ObservableObject {
             cfg.minimumFrameInterval = CMTime(value: 1, timescale: 1)   // ~1 fps; we ignore video
             cfg.showsCursor = false
 
-            let stream = SCStream(filter: filter, configuration: cfg, delegate: self)
-            try stream.addStreamOutput(self, type: .audio, sampleHandlerQueue: sampleQueue)
+            // Fresh forwarder for THIS session: it holds the monitor weakly, so the
+            // stream's strong retention of its delegate + output doesn't create a
+            // self → stream → self cycle. It's also what makes restart-races safe —
+            // a previous session's forwarder has its monitor niled in stop().
+            let fwd = StreamOutputForwarder()
+            fwd.monitor = self
+            self.forwarder = fwd
+
+            let stream = SCStream(filter: filter, configuration: cfg, delegate: fwd)
+            try stream.addStreamOutput(fwd, type: .audio, sampleHandlerQueue: sampleQueue)
             self.stream = stream
 
             // Bail cleanly if stop() raced in while we were awaiting. Capture was never
-            // started here, so just drop the stream reference.
+            // started here, so just drop the stream + forwarder references.
             guard running else {
                 self.stream = nil
+                self.forwarder = nil
                 return
             }
             try await stream.startCapture()
@@ -96,6 +122,9 @@ final class AudioLevelMonitor: NSObject, ObservableObject {
             Self.log.error("Audio capture failed: \(error.localizedDescription, privacy: .public)")
             running = false
             hasLiveAudio = false
+            // Don't let a failed stream reference linger (FIX I3).
+            self.stream = nil
+            self.forwarder = nil
         }
     }
 
@@ -107,6 +136,11 @@ final class AudioLevelMonitor: NSObject, ObservableObject {
         self.level = level
         self.bands = bands
         if !hasLiveAudio { hasLiveAudio = true }
+    }
+
+    /// The stream stopped with an error; fall back to the sim (forwarder hop).
+    fileprivate func streamDidStop() {
+        hasLiveAudio = false
     }
 
     // MARK: Off-main DSP processor
@@ -182,6 +216,9 @@ final class AudioLevelMonitor: NSObject, ObservableObject {
                     live += 1
                 }
                 guard live > 0 else { return nil }
+                // Divide by the number of channel buffers ACTUALLY summed (`live`), not
+                // the declared channel count — a buffer with a nil `mData` is skipped.
+                // Intentionally differs from the interleaved branch's `1/channels`.
                 let scale = 1 / Float(live)
                 for i in 0..<frames { mono[i] *= scale }
                 return mono
@@ -205,20 +242,27 @@ final class AudioLevelMonitor: NSObject, ObservableObject {
     }
 }
 
-// MARK: - SCStreamOutput / SCStreamDelegate (sample-queue callbacks, nonisolated)
+// MARK: - Weak per-session forwarder (sample-queue callbacks, nonisolated)
 
-extension AudioLevelMonitor: SCStreamOutput {
+/// Bridges SCK's strongly-retained `delegate`/`SCStreamOutput` slots to the monitor
+/// WITHOUT the stream strongly retaining it. A new instance is created per capture
+/// session in `beginCapture`; `stop()` nils its `monitor`, so a late buffer from a
+/// previous session routes here and no-ops instead of mutating the live monitor —
+/// this per-session forwarder is exactly what prevents stale cross-restart frames.
+final class StreamOutputForwarder: NSObject, SCStreamOutput, SCStreamDelegate {
+    weak var monitor: AudioLevelMonitor?
+
     nonisolated func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
-        guard type == .audio, let mono = Self.mono(from: sampleBuffer), !mono.isEmpty else { return }
-        processor.process(mono) { level, bands in
-            Task { @MainActor in self.publish(level: level, bands: bands) }
+        guard let monitor = monitor else { return }
+        guard type == .audio, let mono = AudioLevelMonitor.mono(from: sampleBuffer), !mono.isEmpty else { return }
+        monitor.processor.process(mono) { level, bands in
+            Task { @MainActor in monitor.publish(level: level, bands: bands) }
         }
     }
-}
 
-extension AudioLevelMonitor: SCStreamDelegate {
     nonisolated func stream(_ stream: SCStream, didStopWithError error: Error) {
-        Self.log.error("Audio stream stopped: \(error.localizedDescription, privacy: .public)")
-        Task { @MainActor in self.hasLiveAudio = false }
+        guard let monitor = monitor else { return }
+        AudioLevelMonitor.log.error("Audio stream stopped: \(error.localizedDescription, privacy: .public)")
+        Task { @MainActor in monitor.streamDidStop() }
     }
 }
