@@ -15,9 +15,10 @@ struct WhatsNewView: View {
 
     /// Recent highlights — edit on each release alongside `AppVersion.fallback`.
     private let highlights: [Highlight] = [
-        .init(symbol: "slider.horizontal.3", text: "Volume & brightness, right in the notch"),
-        .init(symbol: "menubar.rectangle", text: "Menu-bar mirror for hidden icons"),
-        .init(symbol: "photo.on.rectangle", text: "Image clipboard with live previews"),
+        .init(symbol: "cloud.sun.fill", text: "Live weather with animated conditions"),
+        .init(symbol: "waveform", text: "Visuals that react to what's playing"),
+        .init(symbol: "face.smiling", text: "A little face that lives in the notch"),
+        .init(symbol: "calendar", text: "A full month calendar & agenda"),
     ]
 
     var body: some View {
