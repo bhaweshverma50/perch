@@ -20,6 +20,13 @@ struct IslandRootView: View {
     @EnvironmentObject var state: IslandState
     @Namespace private var islandNS
 
+    /// The black box's frozen footprint. GROWS instantly (open snaps big, then the mask
+    /// reveals it top-down) but on a SHRINK it HOLDS the larger size until the close
+    /// spring settles, so the black collapses TOGETHER with the mask/edge instead of
+    /// snapping away and leaving the border to creep back alone. Settled small afterward
+    /// (invisible — the mask is already tiny by then).
+    @State private var heldHull: CGSize = .zero
+
     private var metrics: IslandMetrics { geometry.metrics }
 
     /// Idle, with the face on, on a real notch — the one state where the visible hull
@@ -56,12 +63,12 @@ struct IslandRootView: View {
     private var island: some View {
         let phase = state.phase
         let size = hull(for: phase)
-        // The FROZEN layout footprint for the box underneath the mask. It equals the
-        // destination `size` but is applied with animation stripped, so it snaps to the
-        // new phase instantly (no interpolation = no centre-bloom) while the mask springs
-        // on top. Using the destination size (not maxHull) keeps the box within the
-        // window at every resting phase, so the hit-rect proxy never over-reports.
-        let box = size
+        // The FROZEN layout footprint for the box underneath the mask. It snaps (no
+        // interpolation = no centre-bloom) while the mask springs on top. It's the LARGER
+        // of the live size and the held size, so a close keeps the black box big until the
+        // mask has shrunk over it (see `heldHull`) — black + edge collapse together.
+        let box = CGSize(width: max(size.width, heldHull.width),
+                         height: max(size.height, heldHull.height))
         let radius = IslandMetrics.bottomRadius(for: phase)
         let flare: CGFloat = phase == .expanded || phase == .compact ? 8 : 0
         let shape = IslandShape(bottomRadius: radius, topFlare: flare)
@@ -142,24 +149,10 @@ struct IslandRootView: View {
                      eligible: phase != .idle || isIdleFace,
                      media: state.media, audio: state.audio)
 
-            // Idle face renders as its OWN layer — NOT through the expand-reveal mask, which
-            // is sized for the big expanded box and clips the tiny idle hull away. Its own
-            // black chin + eyes, clipped to the idle hull shape, top-pinned by the ZStack.
-            if isIdleFace {
-                ZStack(alignment: .top) {
-                    Color.black
-                    IdleFace(notchCenter: idleFaceCenter, lipHeight: IslandMetrics.idleFaceLip,
-                             media: state.media, av: state.av, audio: state.audio,
-                             faceEvent: state.faceEvent)
-                }
-                .frame(width: hull(for: .idle).width, height: hull(for: .idle).height)
-                .clipShape(IslandShape(bottomRadius: IslandMetrics.bottomRadius(for: .idle), topFlare: 0))
-                // Snap in/out — never ride the phase spring (it slid the face sideways as
-                // it inserted alongside the collapsing hull). The hull's own reveal carries
-                // the motion; the face just appears once at rest and leaves on expand.
-                .transition(.identity)
-                .transaction { $0.animation = nil }
-            }
+            // Resting surfaces (compact wings / minimal lip / idle face) render here as
+            // their own clipped hulls, OUTSIDE the expand grow-mask (which would erase
+            // their small boxes). Hidden while expanded.
+            restingHull
 
             // Idle-face only: expansion lives on the NOTCH strip (the occluded top of
             // the hull), NOT the chin. Reach up to the notch to open; the chin below
@@ -200,18 +193,76 @@ struct IslandRootView: View {
         )
         // Dragging a file onto the COLLAPSED notch springs it open onto the shelf.
         .onDrop(of: [UTType.fileURL], delegate: NotchDropDelegate(state: state))
+        .onAppear { heldHull = size }
+        // Grow → adopt the bigger box immediately (open). Shrink → HOLD the bigger box
+        // through the close so the black collapses with the mask, then settle small once
+        // the spring has finished (the mask is tiny by then, so the snap is invisible).
+        .onChange(of: size) { _, new in
+            if new.width >= heldHull.width && new.height >= heldHull.height {
+                heldHull = new
+            } else {
+                DispatchQueue.main.asyncAfter(deadline: .now() + Motion.closeSettle) {
+                    let current = hull(for: state.phase)
+                    if current.width <= new.width && current.height <= new.height {
+                        heldHull = current
+                    }
+                }
+            }
+        }
     }
 
+    /// ONLY the expanded body lives under the grow-mask. Resting surfaces (compact wings,
+    /// minimal lip, idle face) render in `restingHull` instead — the maxHull grow-mask is
+    /// sized for the big expanded box and would mask their tiny boxes away.
     @ViewBuilder private var contentLayer: some View {
-        let phase = state.phase
-        if phase == .expanded {
+        if state.phase == .expanded {
             ExpandedIsland(geometry: geometry, artworkNS: islandNS)
                 .frame(width: hull(for: .expanded).width,
                        height: hull(for: .expanded).height, alignment: .top)
                 .transition(.asymmetric(
                     insertion: .opacity.animation(Motion.expandIn),
                     removal: .opacity.animation(Motion.expandOut)))
-        } else if phase == .compact {
+        }
+    }
+
+    /// The resting surfaces, each as its OWN clipped hull — black + content clipped to the
+    /// phase's shape, with the edge hairline and a snap (no spring), so it appears once at
+    /// rest rather than being erased by the expand grow-mask. Hidden while expanded.
+    @ViewBuilder private var restingHull: some View {
+        let phase = state.phase
+        if phase != .expanded {
+            let radius = IslandMetrics.bottomRadius(for: phase)
+            let flare: CGFloat = phase == .compact ? 8 : 0
+            let showHairline = phase != .idle || state.settings.idleFaceEnabled
+            ZStack(alignment: phase == .minimal ? .bottom : .top) {
+                Color.black
+                restingContent
+                    // Cross-fade the body when the resting SURFACE changes (idle↔compact↔
+                    // minimal) so the swap isn't a hard pop; the hull frame morphs around it.
+                    .id(phase)
+                    .transition(.opacity.animation(Motion.contentIn))
+            }
+            .frame(width: hull(for: phase).width, height: hull(for: phase).height, alignment: .top)
+            .clipShape(IslandShape(bottomRadius: radius, topFlare: flare))
+            .overlay(
+                EdgeHairline(bottomRadius: radius, topFlare: flare)
+                    .stroke(Island.hairline, lineWidth: 1)
+                    .opacity(showHairline ? 1 : 0)
+            )
+            .shadow(color: .black.opacity(shadowOpacity(for: phase)), radius: 8, y: 3)
+            // Appears with a fade on COLLAPSE; vanishes INSTANTLY on EXPAND. The instant
+            // removal matters: while expanding, the window grows wide and a fading resting
+            // hull would re-centre in the new window mid-fade — reading as the idle face
+            // sliding left. The growing expanded hull covers it immediately anyway.
+            .transition(.asymmetric(
+                insertion: .opacity.animation(Motion.contentIn),
+                removal: .identity))
+        }
+    }
+
+    @ViewBuilder private var restingContent: some View {
+        switch state.phase {
+        case .compact:
             CompactNowPlaying(media: state.media, pomodoro: pomodoro,
                               hud: state.hud, brightness: state.brightness,
                               power: state.power, audio: state.audio,
@@ -219,21 +270,19 @@ struct IslandRootView: View {
                               mediaPresent: state.mediaPresent,
                               sneaking: state.sneaking,
                               artworkNS: islandNS)
-                .frame(width: hull(for: .compact).width,
-                       height: hull(for: .compact).height, alignment: .top)
-                .transition(.opacity.animation(Motion.contentIn))
-        } else if phase == .minimal {
+        case .minimal:
             MinimalLip(pomodoro: pomodoro)
-                .frame(width: hull(for: .minimal).width,
-                       height: hull(for: .minimal).height, alignment: .bottom)
-                .transition(.opacity.animation(Motion.contentIn))
-        } else if geometry.isSynthetic {
-            // On notchless displays a faint grabber marks the synthetic pill.
-            Capsule()
-                .fill(.white.opacity(0.28))
-                .frame(width: 36, height: 3)
-                .frame(width: hull(for: .idle).width,
-                       height: hull(for: .idle).height)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        case .idle:
+            if state.settings.idleFaceEnabled && !geometry.isSynthetic {
+                IdleFace(notchCenter: idleFaceCenter, lipHeight: IslandMetrics.idleFaceLip,
+                         media: state.media, av: state.av, audio: state.audio,
+                         faceEvent: state.faceEvent)
+            } else if geometry.isSynthetic {
+                Capsule().fill(.white.opacity(0.28)).frame(width: 36, height: 3)
+            }
+        case .expanded:
+            EmptyView()
         }
     }
 
