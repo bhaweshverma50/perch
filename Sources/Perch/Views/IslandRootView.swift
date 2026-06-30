@@ -56,6 +56,12 @@ struct IslandRootView: View {
     private var island: some View {
         let phase = state.phase
         let size = hull(for: phase)
+        // The FROZEN layout footprint for the box underneath the mask. It equals the
+        // destination `size` but is applied with animation stripped, so it snaps to the
+        // new phase instantly (no interpolation = no centre-bloom) while the mask springs
+        // on top. Using the destination size (not maxHull) keeps the box within the
+        // window at every resting phase, so the hit-rect proxy never over-reports.
+        let box = size
         let radius = IslandMetrics.bottomRadius(for: phase)
         let flare: CGFloat = phase == .expanded || phase == .compact ? 8 : 0
         let shape = IslandShape(bottomRadius: radius, topFlare: flare)
@@ -65,31 +71,95 @@ struct IslandRootView: View {
         let showHairline = phase != .idle || state.settings.idleFaceEnabled
 
         return ZStack(alignment: .top) {
-            // The springing hull. The hairline edge skips the top: the hull fuses
-            // with the bezel, but its sides and bottom need definition against
-            // dark wallpapers (shadow alone vanishes there). Extracted into its own
-            // view that observes `state.audio` directly — nested `@Published`s don't
-            // propagate through `state`, so the ambient accent glow needs its own
-            // observation to pulse with the live level.
-            IslandHull(shape: shape, radius: radius, flare: flare,
-                       showHairline: showHairline, size: size,
-                       shadowColor: .black.opacity(shadowOpacity(for: phase)),
-                       shadowRadius: phase == .expanded ? 18 : 8,
-                       shadowY: phase == .expanded ? 8 : 3,
-                       glowEligible: phase != .idle || isIdleFace,
-                       media: state.media, audio: state.audio,
-                       onFrameChange: { state.hullFrameChanged?($0) })
-
-            // Content layer: destination-size boxes, masked by the same springing
-            // shape. The `.transaction` strips ambient animation so the boxes SNAP
-            // to their destination while the mask glides — explicit transition /
-            // value animations inside still run.
-            contentLayer
-                .transaction { $0.animation = nil }
-                .mask(alignment: .top) {
+            // ONE hull. The black background and the content live in a SINGLE layer that
+            // shares one animating reveal, so they can never drift out of sync.
+            //
+            // ANTI-BLOOM: the laid-out box NEVER changes size during a spring. It is held
+            // at the FIXED destination footprint (`box`) with animation stripped off its
+            // own frame, so its TOP edge is a hard anchor at the notch and SwiftUI has no
+            // height delta to interpolate about a centre. The visible growth is carried
+            // entirely by a TOP-ANCHORED `.mask` whose silhouette is the animating
+            // `IslandShape` at the current `size`: its top edge is fixed by construction
+            // and only its BOTTOM edge (plus corner radius / shoulder flare) springs
+            // downward. A mask cannot bloom from a centre — it reveals from the top down.
+            // Content is laid out at its DESTINATION size (in `contentLayer`) and merely
+            // revealed by the mask, so text never reflows mid-spring.
+            ZStack(alignment: .top) {
+                Color.black
+                contentLayer
+                    .transaction { $0.animation = nil }   // body snaps; .transition opacity survives
+            }
+            // Freeze the box at its destination footprint, top-pinned (proven: it snaps to
+            // the notch and never blooms).
+            .frame(width: box.width, height: box.height, alignment: .top)
+            .transaction { $0.animation = nil }
+            // Reveal: the confirmed top-down grow. A VStack + Spacer pins the hull shape to
+            // the top (VStack top-stacks → the shape's animating height grows DOWNWARD; a
+            // bare animating `.frame(height:)` would CENTRE → bloom) inside a CONSTANT
+            // maxHull frame. The constant frame is the crux: it stops the VStack's own height
+            // from inheriting the box's animating proposal (that re-blooms), so ONLY the
+            // inner shape height springs. Default-centre `.mask` (NOT `alignment: .top`,
+            // which re-blooms). NOTE: this erases the small resting boxes (idle face) — fixed
+            // separately, after the grow is locked in.
+            .mask(
+                VStack(spacing: 0) {
                     IslandShape(bottomRadius: radius, topFlare: flare)
                         .frame(width: size.width, height: size.height)
+                    Spacer(minLength: 0)
                 }
+                .frame(width: IslandMetrics.maxHull.width,
+                       height: IslandMetrics.maxHull.height, alignment: .top)
+            )
+            .overlay(
+                VStack(spacing: 0) {
+                    EdgeHairline(bottomRadius: radius, topFlare: flare)
+                        .stroke(Island.hairline, lineWidth: 1)
+                        .frame(width: size.width, height: size.height)
+                    Spacer(minLength: 0)
+                }
+                .frame(width: IslandMetrics.maxHull.width,
+                       height: IslandMetrics.maxHull.height, alignment: .top)
+                .opacity(showHairline ? 1 : 0)
+            )
+            .shadow(color: .black.opacity(shadowOpacity(for: phase)),
+                    radius: phase == .expanded ? 18 : 8, y: phase == .expanded ? 8 : 3)
+            .background(
+                // Hit rect = the frozen box (full hull) from frame 0 — safe direction (no
+                // dead zone); the mask only affects what's drawn, not what's tappable.
+                GeometryReader { geo in
+                    Color.clear
+                        .onAppear { state.hullFrameChanged?(geo.frame(in: .global)) }
+                        .onChange(of: geo.frame(in: .global)) { _, f in state.hullFrameChanged?(f) }
+                }
+            )
+            // Pin the frozen box to the TOP of the window so its top edge sits at the notch.
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+
+            // Ambient album glow — its OWN overlay so its audio-driven re-renders never
+            // touch the hull's sizing frame (nested `@Published`s don't propagate through
+            // `state`, so it observes `audio` directly).
+            HullGlow(radius: radius, flare: flare, size: size,
+                     eligible: phase != .idle || isIdleFace,
+                     media: state.media, audio: state.audio)
+
+            // Idle face renders as its OWN layer — NOT through the expand-reveal mask, which
+            // is sized for the big expanded box and clips the tiny idle hull away. Its own
+            // black chin + eyes, clipped to the idle hull shape, top-pinned by the ZStack.
+            if isIdleFace {
+                ZStack(alignment: .top) {
+                    Color.black
+                    IdleFace(notchCenter: idleFaceCenter, lipHeight: IslandMetrics.idleFaceLip,
+                             media: state.media, av: state.av, audio: state.audio,
+                             faceEvent: state.faceEvent)
+                }
+                .frame(width: hull(for: .idle).width, height: hull(for: .idle).height)
+                .clipShape(IslandShape(bottomRadius: IslandMetrics.bottomRadius(for: .idle), topFlare: 0))
+                // Snap in/out — never ride the phase spring (it slid the face sideways as
+                // it inserted alongside the collapsing hull). The hull's own reveal carries
+                // the motion; the face just appears once at rest and leaves on expand.
+                .transition(.identity)
+                .transaction { $0.animation = nil }
+            }
 
             // Idle-face only: expansion lives on the NOTCH strip (the occluded top of
             // the hull), NOT the chin. Reach up to the notch to open; the chin below
@@ -157,14 +227,6 @@ struct IslandRootView: View {
                 .frame(width: hull(for: .minimal).width,
                        height: hull(for: .minimal).height, alignment: .bottom)
                 .transition(.opacity.animation(Motion.contentIn))
-        } else if state.settings.idleFaceEnabled {
-            // Truly idle and nothing else going on: the little blinking face. Built
-            // only when the setting is on (gated here, not inside the view).
-            IdleFace(notchCenter: idleFaceCenter, lipHeight: IslandMetrics.idleFaceLip,
-                     media: state.media, av: state.av, audio: state.audio,
-                     faceEvent: state.faceEvent)
-                .frame(width: hull(for: .idle).width,
-                       height: hull(for: .idle).height)
         } else if geometry.isSynthetic {
             // On notchless displays a faint grabber marks the synthetic pill.
             Capsule()
@@ -179,7 +241,7 @@ struct IslandRootView: View {
     /// the idle face's eyes glance away from, in the same space as
     /// `NSEvent.mouseLocation`.
     private var idleFaceCenter: CGPoint {
-        CGPoint(x: geometry.screen.midX,
+        CGPoint(x: geometry.notchCenterX,
                 y: geometry.screen.maxY - geometry.notchHeight / 2)
     }
 
@@ -216,58 +278,33 @@ struct IslandRootView: View {
 /// whole island. The glow is tasteful and ambient (a small accent shadow, not a strobe);
 /// it appears only while music plays with live audio, on a visible phase, and never under
 /// Reduce Motion (held at zero). `hasLiveAudio == false` ⇒ level is 0 ⇒ no glow.
-private struct IslandHull: View {
-    let shape: IslandShape
+/// Ambient album-art glow, drawn as its OWN overlay on top of the unified hull. Kept
+/// separate because it observes the audio level directly (nested `@Published`s don't
+/// propagate through `state`) and re-renders ~60fps — folding it into the hull's sizing
+/// layer would re-evaluate that layer outside the spring's transaction and snap the
+/// frame. A soft, blurred shape tinted to the cover; appears only while music plays with
+/// live audio, on a visible phase, never under Reduce Motion.
+private struct HullGlow: View {
     let radius: CGFloat
     let flare: CGFloat
-    let showHairline: Bool
     let size: CGSize
-    let shadowColor: Color
-    let shadowRadius: CGFloat
-    let shadowY: CGFloat
-    /// True on phases where a glow makes sense (anything visible — not bare idle).
-    let glowEligible: Bool
+    let eligible: Bool
     @ObservedObject var media: MediaBridge
     @ObservedObject var audio: AudioLevelMonitor
-    let onFrameChange: (CGRect) -> Void
 
-    /// Ambient glow magnitudes (taste): a faint always-on floor (0.12) lifted up to
-    /// +0.30 by the level, with a 5→13pt radius swell. Small range so it reads as the
-    /// hull quietly breathing with the music, never a flashing halo.
-    private var glowActive: Bool {
-        !Motion.reduceMotion && glowEligible && media.isPlaying && audio.hasLiveAudio
+    private var active: Bool {
+        !Motion.reduceMotion && eligible && media.isPlaying && audio.hasLiveAudio
     }
-    private var glowLevel: CGFloat { glowActive ? CGFloat(audio.level) : 0 }
-    /// Match the album-art ambience (falls back to the accent when there's no art /
-    /// no extracted colour) so the glow reads as the cover, not a fixed hue.
-    private var glowColor: Color { media.artworkTint.map(Color.init(nsColor:)) ?? Island.accent }
+    private var level: CGFloat { active ? CGFloat(audio.level) : 0 }
+    private var color: Color { media.artworkTint.map(Color.init(nsColor:)) ?? Island.accent }
 
     var body: some View {
-        shape
-            .fill(.black)
-            .overlay(
-                EdgeHairline(bottomRadius: radius, topFlare: flare)
-                    .stroke(Island.hairline, lineWidth: 1)
-                    .opacity(showHairline ? 1 : 0)
-            )
+        IslandShape(bottomRadius: radius, topFlare: flare)
+            .stroke(color, lineWidth: 2)
             .frame(width: size.width, height: size.height)
-            // Shadow tracks elevation continuously instead of popping in.
-            .shadow(color: shadowColor, radius: shadowRadius, y: shadowY)
-            // Ambient album-art glow — breathes with the live level (zero when inactive,
-            // so non-music / sim-fallback / Reduce Motion add nothing).
-            .shadow(color: glowColor.opacity(glowActive ? 0.14 + glowLevel * 0.34 : 0),
-                    radius: glowActive ? 5 + glowLevel * 9 : 0)
-            // Report the LIVE animated frame — the click-through hit rect tracks
-            // the springing shape instead of snapping to the destination size.
-            .background(
-                GeometryReader { geo in
-                    Color.clear
-                        .onAppear { onFrameChange(geo.frame(in: .global)) }
-                        .onChange(of: geo.frame(in: .global)) { _, f in
-                            onFrameChange(f)
-                        }
-                }
-            )
+            .blur(radius: 7)
+            .opacity(active ? 0.18 + level * 0.5 : 0)
+            .allowsHitTesting(false)
     }
 }
 

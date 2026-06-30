@@ -28,6 +28,15 @@ final class IslandPanel: NSPanel {
     // interactions; never steal focus from the frontmost app though.
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    // We place this window by hand, centered on the notch. AppKit otherwise "helps" by
+    // nudging a top-anchored / near-edge window back onto the screen, which shifts the
+    // pre-grown expanded panel sideways and throws the hull off the notch centre. Pin
+    // our own frame — the transparent gutter living past the screen edge is harmless
+    // (it's click-through), an off-centre island is not.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        frameRect
+    }
 }
 
 /// Click-through honesty: the pre-grown panel is mostly transparent margin — clicks

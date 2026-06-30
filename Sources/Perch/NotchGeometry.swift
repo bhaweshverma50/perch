@@ -11,6 +11,19 @@ struct NotchGeometry: Equatable {
     let notchHeight: CGFloat
     /// True when there is no hardware notch and we render a visible pill instead.
     let isSynthetic: Bool
+    /// Global X of the notch's TRUE centre. Defaults to `screen.midX`, but `detect`
+    /// measures it from the menu-bar areas around the notch so the island centres on the
+    /// real camera housing — which can sit a hair off the geometric screen centre.
+    let notchCenterX: CGFloat
+
+    init(screen: CGRect, notchWidth: CGFloat, notchHeight: CGFloat, isSynthetic: Bool,
+         notchCenterX: CGFloat? = nil) {
+        self.screen = screen
+        self.notchWidth = notchWidth
+        self.notchHeight = notchHeight
+        self.isSynthetic = isSynthetic
+        self.notchCenterX = notchCenterX ?? screen.midX
+    }
 
     /// How far the glow shape peeks below the hardware notch. The physical notch
     /// occludes everything inside its own bounds, so without this lip the collapsed
@@ -20,7 +33,7 @@ struct NotchGeometry: Equatable {
     /// Collapsed window rect: hugs the hardware notch EXACTLY — fully occluded by the
     /// bezel, so idle Perch is invisible and never paints over windows below the bar.
     var collapsedRect: CGRect {
-        CGRect(x: screen.midX - notchWidth / 2,
+        CGRect(x: notchCenterX - notchWidth / 2,
                y: screen.maxY - notchHeight,
                width: notchWidth,
                height: notchHeight)
@@ -44,7 +57,7 @@ struct NotchGeometry: Equatable {
 
     /// Window rect for any island hull: top-anchored, centered on the notch.
     func panelRect(forHull size: CGSize) -> CGRect {
-        CGRect(x: screen.midX - size.width / 2,
+        CGRect(x: notchCenterX - size.width / 2,
                y: screen.maxY - size.height,
                width: size.width,
                height: size.height)
@@ -79,10 +92,15 @@ struct NotchGeometry: Equatable {
         if topInset > 0,
            let left = screen.auxiliaryTopLeftArea,
            let right = screen.auxiliaryTopRightArea {
-            // Hardware notch: the gap between the two auxiliary menu-bar areas.
-            let width = frame.width - left.width - right.width
+            // Hardware notch: the gap between the two auxiliary menu-bar areas. Center on
+            // the MEASURED midpoint of that gap (left.maxX … right.minX), not the screen
+            // centre — the two areas can be unequal, leaving the notch slightly off midX.
+            let notchLeft = left.maxX
+            let notchRight = right.minX
+            let width = notchRight - notchLeft
             return NotchGeometry(screen: frame, notchWidth: max(width, 120),
-                                 notchHeight: topInset, isSynthetic: false)
+                                 notchHeight: topInset, isSynthetic: false,
+                                 notchCenterX: (notchLeft + notchRight) / 2)
         }
         // Synthetic notch: menu-bar-height pill, fixed comfortable width.
         let menuBar = NSStatusBar.system.thickness   // 24pt on standard displays
