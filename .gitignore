@@ -2,3 +2,10 @@
 .DS_Store
 *.xcodeproj
 .swiftpm/
+
+# graphify knowledge graph (regenerate with /graphify)
+graphify-out/
+
+# local/transient agent files (skills/ are committed)
+.claude/settings.local.json
+.claude/scheduled_tasks.lock
